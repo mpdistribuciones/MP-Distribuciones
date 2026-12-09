@@ -11,9 +11,11 @@ import {
   MapPin,
   Trash2,
   History,
+  FileSpreadsheet,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { formatARS } from '../lib/supabase';
+import { exportOrderToExcel } from '../utils/exportUtils';
 import { Order, CartItem, OrderStatus } from '../types';
 import { AdminOrderDetailModal } from './AdminOrderDetailModal';
 import { AdminOrderEditModal } from './AdminOrderEditModal';
@@ -730,6 +732,15 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
                             </button>
 
                             <button
+                              onClick={() => exportOrderToExcel(order, exchangeRate)}
+                              className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-600 text-emerald-700 hover:text-white font-bold text-xs transition-colors cursor-pointer"
+                              title="Exportar pedido a Excel (.xlsx)"
+                            >
+                              <FileSpreadsheet className="w-3.5 h-3.5" />
+                              <span className="hidden lg:inline">Excel</span>
+                            </button>
+
+                            <button
                               onClick={() => setSelectedEditOrder(order)}
                               className="p-1.5 rounded-lg text-slate-500 hover:text-blue-600 hover:bg-blue-50 transition-colors cursor-pointer"
                               title="Editar pedido (cantidades, eliminar o agregar productos)"
@@ -852,16 +863,27 @@ export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
                       className="text-xs font-bold text-blue-600 hover:text-blue-800 flex items-center gap-1 cursor-pointer"
                     >
                       <Eye className="w-3.5 h-3.5" />
-                      <span>Ver y Gestionar Pedido</span>
+                      <span>Ver Pedido</span>
                     </button>
 
-                    <button
-                      onClick={() => setSelectedEditOrder(order)}
-                      className="text-xs font-bold text-slate-600 hover:text-slate-900 flex items-center gap-1 px-2 py-0.5 rounded bg-slate-100 cursor-pointer"
-                    >
-                      <Edit3 className="w-3 h-3" />
-                      <span>Editar</span>
-                    </button>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        onClick={() => exportOrderToExcel(order, exchangeRate)}
+                        className="text-xs font-bold text-emerald-700 hover:text-white bg-emerald-50 hover:bg-emerald-600 flex items-center gap-1 px-2 py-0.5 rounded transition-colors cursor-pointer"
+                        title="Exportar pedido a Excel (.xlsx)"
+                      >
+                        <FileSpreadsheet className="w-3 h-3" />
+                        <span>Excel</span>
+                      </button>
+
+                      <button
+                        onClick={() => setSelectedEditOrder(order)}
+                        className="text-xs font-bold text-slate-600 hover:text-slate-900 flex items-center gap-1 px-2 py-0.5 rounded bg-slate-100 cursor-pointer"
+                      >
+                        <Edit3 className="w-3 h-3" />
+                        <span>Editar</span>
+                      </button>
+                    </div>
                   </div>
                 </div>
               );

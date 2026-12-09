@@ -1,5 +1,5 @@
 import * as XLSX from 'xlsx';
-import { Product } from '../types';
+import { Order, Product } from '../types';
 import { getProductPriceARS, cleanFloat } from '../lib/supabase';
 
 /**
@@ -152,4 +152,100 @@ export const exportStockCatalog = (
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
   }
+};
+
+/**
+ * Export a single wholesale order to Excel (.xlsx) with customer details, items, and totals
+ */
+export const exportOrderToExcel = (order: Order, exchangeRate: number) => {
+  const orderDate = new Date(order.date);
+  const formattedDate = `${orderDate.toLocaleDateString('es-AR')} ${orderDate.toLocaleTimeString('es-AR', {
+    hour: '2-digit',
+    minute: '2-digit',
+  })} hs`;
+
+  const statusLabel =
+    order.status === 'confirmado' || order.status === 'completado'
+      ? 'Confirmado'
+      : order.status === 'cancelado'
+      ? 'Cancelado'
+      : 'Pendiente';
+
+  const deliveryLabel =
+    order.deliveryMethod === 'pickup'
+      ? 'Retiro en Local (San Nicolás 2277, Rosario)'
+      : order.deliveryMethod === 'rosario_delivery'
+      ? 'Cadetería Rosario'
+      : 'Envío / Expreso al Interior';
+
+  const customerName = order.buyerName || order.userBusinessName || 'Comercio B2B';
+
+  const sheetData: (string | number)[][] = [
+    ['MP DISTRIBUCIONES - DETALLE DE PEDIDO'],
+    ['Nº Pedido', sanitizeForExport(`#${order.orderNumber}`)],
+    ['Fecha y Hora', sanitizeForExport(formattedDate)],
+    ['Estado', statusLabel],
+    ['Cliente / Razón Social', sanitizeForExport(customerName)],
+    ['CUIT / DNI', sanitizeForExport(order.cuit || '')],
+    ['Teléfono', sanitizeForExport(order.phone || '')],
+    ['Facturación', sanitizeForExport(order.invoiceType || '')],
+    ['Modalidad de Entrega', deliveryLabel],
+    ['Dirección / Envío', sanitizeForExport(order.shippingAddress || '')],
+    ...(order.notes ? [['Observaciones', sanitizeForExport(order.notes)]] : []),
+    [],
+    ['Cantidad', 'Producto', 'Rubro', 'Precio Unitario ($ ARS)', 'Subtotal ($ ARS)'],
+  ];
+
+  let totalUnits = 0;
+  let computedTotalARS = 0;
+
+  for (const item of order.items) {
+    const unitARS = cleanFloat(
+      item.product.priceARS && item.product.priceARS > 0
+        ? item.product.priceARS
+        : item.product.priceUSD * exchangeRate
+    );
+    const subtotalARS = cleanFloat(unitARS * item.quantity);
+    totalUnits += item.quantity;
+    computedTotalARS = cleanFloat(computedTotalARS + subtotalARS);
+
+    sheetData.push([
+      item.quantity,
+      sanitizeForExport(item.product.name),
+      sanitizeForExport(item.product.category || ''),
+      unitARS,
+      subtotalARS,
+    ]);
+  }
+
+  const finalTotalARS = cleanFloat(order.totalARS || computedTotalARS || order.totalUSD * exchangeRate);
+
+  sheetData.push([]);
+  sheetData.push([totalUnits, 'TOTAL PEDIDO', '', '', finalTotalARS]);
+
+  const ws = XLSX.utils.aoa_to_sheet(sheetData);
+  ws['!cols'] = [
+    { wch: 24 }, // Cantidad / Labels
+    { wch: 52 }, // Producto / Values
+    { wch: 30 }, // Rubro
+    { wch: 24 }, // Precio Unitario ARS
+    { wch: 22 }, // Subtotal ARS
+  ];
+
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Pedido');
+
+  const safeOrderNum = String(order.orderNumber || order.id).replace(/[^a-zA-Z0-9_-]/g, '');
+  const safeCustomer = customerName
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-zA-Z0-9]+/g, '_')
+    .replace(/^_|_$/g, '')
+    .slice(0, 28);
+
+  const fileName = safeCustomer
+    ? `pedido_${safeOrderNum}_${safeCustomer}.xlsx`
+    : `pedido_${safeOrderNum}.xlsx`;
+
+  XLSX.writeFile(wb, fileName);
 };

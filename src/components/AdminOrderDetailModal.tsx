@@ -15,9 +15,11 @@ import {
   Edit3,
   PackageCheck,
   FileText,
+  FileSpreadsheet,
 } from 'lucide-react';
 import { Order, Product } from '../types';
 import { formatARS } from '../lib/supabase';
+import { exportOrderToExcel } from '../utils/exportUtils';
 
 interface AdminOrderDetailModalProps {
   isOpen: boolean;
@@ -378,6 +380,17 @@ export const AdminOrderDetailModal: React.FC<AdminOrderDetailModalProps> = ({
           </div>
 
           <div className="flex items-center gap-2.5 flex-wrap">
+            {/* Exportar Pedido a Excel */}
+            <button
+              type="button"
+              onClick={() => exportOrderToExcel(order, exchangeRate)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-600 border border-emerald-300 hover:border-emerald-600 text-emerald-800 hover:text-white font-bold text-xs shadow-2xs transition-colors cursor-pointer"
+              title="Descargar este pedido en formato Excel (.xlsx)"
+            >
+              <FileSpreadsheet className="w-4 h-4" />
+              <span>Exportar a Excel</span>
+            </button>
+
             {/* Contactar por WhatsApp (limpio sin plantilla) */}
             {cleanWaUrl && (
               <a
