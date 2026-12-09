@@ -35,6 +35,7 @@ import {
   PackagePlus,
   Sparkles,
   ClipboardList,
+  History,
   Package,
   Bell,
   Users,
@@ -64,10 +65,17 @@ export const AdminPanel: React.FC = () => {
     addCategory,
   } = useApp();
 
-  // Active view tab: 'inventory' | 'orders' | 'users'
-  const [activeTab, setActiveTab] = useState<'inventory' | 'orders' | 'users'>('inventory');
+  // Active view tab: 'inventory' | 'orders' | 'order_history' | 'users'
+  const [activeTab, setActiveTab] = useState<'inventory' | 'orders' | 'order_history' | 'users'>('inventory');
   const pendingOrdersCount = useMemo(
     () => orders.filter((o) => o.status === 'pendiente' || o.status === 'enviado').length,
+    [orders]
+  );
+  const historyOrdersCount = useMemo(
+    () =>
+      orders.filter(
+        (o) => o.status === 'confirmado' || o.status === 'completado' || o.status === 'cancelado'
+      ).length,
     [orders]
   );
   const pendingUsersCount = useMemo(
@@ -651,7 +659,7 @@ export const AdminPanel: React.FC = () => {
               className="w-10 h-10 object-contain rounded-full bg-black/40 border border-white/20"
             />
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <span className="font-black text-base sm:text-lg tracking-tight">MP DISTRIBUCIONES</span>
                 <span className="px-2 py-0.5 rounded bg-blue-600 text-white font-extrabold text-[10px] uppercase tracking-wider">
                   Panel de Gestión
@@ -733,7 +741,7 @@ export const AdminPanel: React.FC = () => {
       <main className="max-w-7xl mx-auto px-4 py-6 space-y-6">
         {/* Navigation Tabs between Catalog & Orders */}
         <div className="flex flex-wrap items-center justify-between gap-3 bg-white p-2 rounded-2xl border border-slate-200 shadow-sm">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               onClick={() => setActiveTab('inventory')}
               className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer ${
@@ -773,9 +781,28 @@ export const AdminPanel: React.FC = () => {
                     activeTab === 'orders' ? 'bg-blue-700 text-blue-100' : 'bg-slate-100 text-slate-600'
                   }`}
                 >
-                  {orders.length}
+                  0
                 </span>
               )}
+            </button>
+
+            <button
+              onClick={() => setActiveTab('order_history')}
+              className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer relative ${
+                activeTab === 'order_history'
+                  ? 'bg-blue-600 text-white shadow-md'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+              }`}
+            >
+              <History className="w-4 h-4" />
+              <span>Historial de Pedidos</span>
+              <span
+                className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${
+                  activeTab === 'order_history' ? 'bg-blue-700 text-blue-100' : 'bg-slate-100 text-slate-600'
+                }`}
+              >
+                {historyOrdersCount}
+              </span>
             </button>
 
             <button
@@ -806,7 +833,17 @@ export const AdminPanel: React.FC = () => {
         </div>
 
         {activeTab === 'orders' ? (
-          <AdminOrdersView />
+          <AdminOrdersView
+            key="orders-received"
+            mode="received"
+            onNavigateToHistory={() => setActiveTab('order_history')}
+          />
+        ) : activeTab === 'order_history' ? (
+          <AdminOrdersView
+            key="orders-history"
+            mode="history"
+            onNavigateToReceived={() => setActiveTab('orders')}
+          />
         ) : activeTab === 'users' ? (
           <AdminUsersView />
         ) : (

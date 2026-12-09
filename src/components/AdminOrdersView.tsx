@@ -10,6 +10,7 @@ import {
   Edit3,
   MapPin,
   Trash2,
+  History,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { formatARS } from '../lib/supabase';
@@ -24,7 +25,17 @@ interface ShortageItem {
   requested: number;
 }
 
-export const AdminOrdersView: React.FC = () => {
+interface AdminOrdersViewProps {
+  mode?: 'received' | 'history';
+  onNavigateToHistory?: () => void;
+  onNavigateToReceived?: () => void;
+}
+
+export const AdminOrdersView: React.FC<AdminOrdersViewProps> = ({
+  mode = 'received',
+  onNavigateToHistory,
+  onNavigateToReceived,
+}) => {
   const {
     orders,
     products,
@@ -39,6 +50,7 @@ export const AdminOrdersView: React.FC = () => {
     isSyncingSupabase,
   } = useApp();
 
+  const isHistoryMode = mode === 'history';
   const [statusFilter, setStatusFilter] = useState<'all' | OrderStatus>('all');
   const [searchTerm, setSearchTerm] = useState('');
   const [processingOrderId, setProcessingOrderId] = useState<string | null>(null);
@@ -100,15 +112,25 @@ export const AdminOrdersView: React.FC = () => {
     shortages: [],
   });
 
+  // Base orders scoped by section:
+  // - 'received': solo pedidos pendientes (al confirmarse o cancelarse desaparecen de Pedidos Recibidos)
+  // - 'history': pedidos ya confirmados/completados o cancelados
+  const scopedOrders = useMemo(() => {
+    return orders.filter((o) => {
+      const isPending = o.status === 'pendiente' || o.status === 'enviado';
+      return isHistoryMode ? !isPending : isPending;
+    });
+  }, [orders, isHistoryMode]);
+
   // Filter orders
   const filteredOrders = useMemo(() => {
-    return orders.filter((o) => {
-      // Status filter
-      if (statusFilter !== 'all') {
-        if (statusFilter === 'pendiente' && o.status !== 'pendiente' && o.status !== 'enviado') {
+    return scopedOrders.filter((o) => {
+      // Status filter (solo en modo historial)
+      if (isHistoryMode && statusFilter !== 'all') {
+        if (statusFilter === 'confirmado' && o.status !== 'confirmado' && o.status !== 'completado') {
           return false;
         }
-        if (statusFilter !== 'pendiente' && o.status !== statusFilter) {
+        if (statusFilter === 'cancelado' && o.status !== 'cancelado') {
           return false;
         }
       }
@@ -129,7 +151,7 @@ export const AdminOrdersView: React.FC = () => {
 
       return true;
     });
-  }, [orders, statusFilter, searchTerm]);
+  }, [scopedOrders, isHistoryMode, statusFilter, searchTerm]);
 
   // Keep selectedDetailOrder in sync with latest orders state
   const activeDetailOrder = useMemo(() => {
@@ -143,7 +165,8 @@ export const AdminOrdersView: React.FC = () => {
     const pending = orders.filter((o) => o.status === 'pendiente' || o.status === 'enviado').length;
     const confirmed = orders.filter((o) => o.status === 'confirmado' || o.status === 'completado').length;
     const cancelled = orders.filter((o) => o.status === 'cancelado').length;
-    return { total, pending, confirmed, cancelled };
+    const historyTotal = confirmed + cancelled;
+    return { total, pending, confirmed, cancelled, historyTotal };
   }, [orders]);
 
   // Action: Confirm Order
@@ -159,6 +182,9 @@ export const AdminOrdersView: React.FC = () => {
         });
         return;
       }
+      if (result.success) {
+        setSelectedDetailOrder((prev) => (prev?.id === order.id ? null : prev));
+      }
     } finally {
       setProcessingOrderId(null);
     }
@@ -172,6 +198,7 @@ export const AdminOrdersView: React.FC = () => {
       const result = await confirmOrder(targetOrder.id, { adjustedItems });
       if (result.success) {
         setShortageModalState({ isOpen: false, order: null, shortages: [] });
+        setSelectedDetailOrder((prev) => (prev?.id === targetOrder.id ? null : prev));
       }
     } finally {
       setProcessingOrderId(null);
@@ -186,6 +213,7 @@ export const AdminOrdersView: React.FC = () => {
       const result = await confirmOrder(targetOrder.id, { allowNegativeStock: true });
       if (result.success) {
         setShortageModalState({ isOpen: false, order: null, shortages: [] });
+        setSelectedDetailOrder((prev) => (prev?.id === targetOrder.id ? null : prev));
       }
     } finally {
       setProcessingOrderId(null);
@@ -201,7 +229,10 @@ export const AdminOrdersView: React.FC = () => {
     ) {
       setProcessingOrderId(order.id);
       try {
-        await cancelOrder(order.id);
+        const res = await cancelOrder(order.id);
+        if (res.success) {
+          setSelectedDetailOrder((prev) => (prev?.id === order.id ? null : prev));
+        }
       } finally {
         setProcessingOrderId(null);
       }
@@ -225,12 +256,12 @@ export const AdminOrdersView: React.FC = () => {
   };
 
   useEffect(() => {
-    const validIds = new Set(orders.map((order) => order.id));
+    const validIds = new Set(scopedOrders.map((order) => order.id));
     setSelectedOrderIds((prev) => {
       const next = prev.filter((id) => validIds.has(id));
       return next.length === prev.length ? prev : next;
     });
-  }, [orders]);
+  }, [scopedOrders]);
 
   const allFilteredSelected =
     filteredOrders.length > 0 &&
@@ -283,117 +314,157 @@ export const AdminOrdersView: React.FC = () => {
   return (
     <div className="space-y-4 sm:space-y-5 animate-fadeIn">
       {/* Top Banner / Summary Stats */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3">
-        {/* Total */}
-        <div
-          onClick={() => setStatusFilter('all')}
-          className={`p-3 sm:p-4 rounded-xl sm:rounded-2xl bg-white border cursor-pointer transition-all ${
-            statusFilter === 'all'
-              ? 'border-blue-500 shadow-md ring-2 ring-blue-500/10'
-              : 'border-slate-200 hover:border-slate-300'
-          }`}
-        >
-          <p className="text-[11px] sm:text-xs font-semibold text-slate-500">Total Pedidos</p>
-          <h4 className="text-xl sm:text-2xl font-black text-slate-900 mt-0.5">{counts.total}</h4>
-          <p className="text-[10px] sm:text-[11px] text-slate-400 font-medium">Registrados en el sistema</p>
-        </div>
-
-        {/* Pendientes */}
-        <div
-          onClick={() => setStatusFilter('pendiente')}
-          className={`p-3 sm:p-4 rounded-xl sm:rounded-2xl bg-white border cursor-pointer transition-all ${
-            statusFilter === 'pendiente'
-              ? 'border-amber-500 shadow-md ring-2 ring-amber-500/10'
-              : 'border-slate-200 hover:border-slate-300'
-          }`}
-        >
-          <div className="flex items-center justify-between">
-            <p className="text-[11px] sm:text-xs font-semibold text-amber-700">Pendientes</p>
-            {counts.pending > 0 && (
-              <span className="w-2.5 h-2.5 rounded-full bg-amber-500 animate-ping" />
-            )}
+      {isHistoryMode ? (
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3">
+          {/* Total en Historial */}
+          <div
+            onClick={() => setStatusFilter('all')}
+            className={`p-3 sm:p-4 rounded-xl sm:rounded-2xl bg-white border cursor-pointer transition-all ${
+              statusFilter === 'all'
+                ? 'border-blue-500 shadow-md ring-2 ring-blue-500/10'
+                : 'border-slate-200 hover:border-slate-300'
+            }`}
+          >
+            <p className="text-[11px] sm:text-xs font-semibold text-slate-500">Total en Historial</p>
+            <h4 className="text-xl sm:text-2xl font-black text-slate-900 mt-0.5">{counts.historyTotal}</h4>
+            <p className="text-[10px] sm:text-[11px] text-slate-400 font-medium">Pedidos procesados</p>
           </div>
-          <h4 className="text-xl sm:text-2xl font-black text-amber-600 mt-0.5">{counts.pending}</h4>
-          <p className="text-[10px] sm:text-[11px] text-amber-700 font-medium">Requieren confirmación</p>
-        </div>
 
-        {/* Confirmados */}
-        <div
-          onClick={() => setStatusFilter('confirmado')}
-          className={`p-3 sm:p-4 rounded-xl sm:rounded-2xl bg-white border cursor-pointer transition-all ${
-            statusFilter === 'confirmado'
-              ? 'border-emerald-500 shadow-md ring-2 ring-emerald-500/10'
-              : 'border-slate-200 hover:border-slate-300'
-          }`}
-        >
-          <p className="text-[11px] sm:text-xs font-semibold text-emerald-700">Confirmados</p>
-          <h4 className="text-xl sm:text-2xl font-black text-emerald-700 mt-0.5">{counts.confirmed}</h4>
-          <p className="text-[10px] sm:text-[11px] text-emerald-600 font-medium">Stock descontado</p>
-        </div>
+          {/* Confirmados */}
+          <div
+            onClick={() => setStatusFilter('confirmado')}
+            className={`p-3 sm:p-4 rounded-xl sm:rounded-2xl bg-white border cursor-pointer transition-all ${
+              statusFilter === 'confirmado'
+                ? 'border-emerald-500 shadow-md ring-2 ring-emerald-500/10'
+                : 'border-slate-200 hover:border-slate-300'
+            }`}
+          >
+            <p className="text-[11px] sm:text-xs font-semibold text-emerald-700">Confirmados</p>
+            <h4 className="text-xl sm:text-2xl font-black text-emerald-700 mt-0.5">{counts.confirmed}</h4>
+            <p className="text-[10px] sm:text-[11px] text-emerald-600 font-medium">Stock descontado</p>
+          </div>
 
-        {/* Cancelados */}
-        <div
-          onClick={() => setStatusFilter('cancelado')}
-          className={`p-3 sm:p-4 rounded-xl sm:rounded-2xl bg-white border cursor-pointer transition-all ${
-            statusFilter === 'cancelado'
-              ? 'border-slate-500 shadow-md ring-2 ring-slate-500/10'
-              : 'border-slate-200 hover:border-slate-300'
-          }`}
-        >
-          <p className="text-[11px] sm:text-xs font-semibold text-slate-500">Cancelados</p>
-          <h4 className="text-xl sm:text-2xl font-black text-slate-500 mt-0.5">{counts.cancelled}</h4>
-          <p className="text-[10px] sm:text-[11px] text-slate-400 font-medium">Sin impacto en stock</p>
+          {/* Cancelados */}
+          <div
+            onClick={() => setStatusFilter('cancelado')}
+            className={`p-3 sm:p-4 rounded-xl sm:rounded-2xl bg-white border cursor-pointer transition-all ${
+              statusFilter === 'cancelado'
+                ? 'border-slate-500 shadow-md ring-2 ring-slate-500/10'
+                : 'border-slate-200 hover:border-slate-300'
+            }`}
+          >
+            <p className="text-[11px] sm:text-xs font-semibold text-slate-500">Cancelados</p>
+            <h4 className="text-xl sm:text-2xl font-black text-slate-500 mt-0.5">{counts.cancelled}</h4>
+            <p className="text-[10px] sm:text-[11px] text-slate-400 font-medium">Sin impacto en stock</p>
+          </div>
+
+          {/* Acceso rápido a Pendientes */}
+          <div
+            onClick={() => onNavigateToReceived?.()}
+            className="p-3 sm:p-4 rounded-xl sm:rounded-2xl bg-white border border-slate-200 hover:border-amber-400 cursor-pointer transition-all"
+          >
+            <div className="flex items-center justify-between">
+              <p className="text-[11px] sm:text-xs font-semibold text-amber-700">En Recibidos</p>
+              {counts.pending > 0 && (
+                <span className="w-2.5 h-2.5 rounded-full bg-amber-500 animate-ping" />
+              )}
+            </div>
+            <h4 className="text-xl sm:text-2xl font-black text-amber-600 mt-0.5">{counts.pending}</h4>
+            <p className="text-[10px] sm:text-[11px] text-amber-700 font-medium">Ver pedidos pendientes →</p>
+          </div>
         </div>
-      </div>
+      ) : (
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-3">
+          {/* Pendientes */}
+          <div className="p-3 sm:p-4 rounded-xl sm:rounded-2xl bg-white border border-amber-500 shadow-md ring-2 ring-amber-500/10">
+            <div className="flex items-center justify-between">
+              <p className="text-[11px] sm:text-xs font-semibold text-amber-700">Pedidos Recibidos</p>
+              {counts.pending > 0 && (
+                <span className="w-2.5 h-2.5 rounded-full bg-amber-500 animate-ping" />
+              )}
+            </div>
+            <h4 className="text-xl sm:text-2xl font-black text-amber-600 mt-0.5">{counts.pending}</h4>
+            <p className="text-[10px] sm:text-[11px] text-amber-700 font-medium">Pendientes de confirmación</p>
+          </div>
+
+          {/* Confirmados (ir al Historial) */}
+          <div
+            onClick={() => onNavigateToHistory?.()}
+            className="p-3 sm:p-4 rounded-xl sm:rounded-2xl bg-white border border-slate-200 hover:border-emerald-400 cursor-pointer transition-all"
+          >
+            <p className="text-[11px] sm:text-xs font-semibold text-emerald-700">Confirmados</p>
+            <h4 className="text-xl sm:text-2xl font-black text-emerald-700 mt-0.5">{counts.confirmed}</h4>
+            <p className="text-[10px] sm:text-[11px] text-emerald-600 font-medium">Ver en Historial →</p>
+          </div>
+
+          {/* Historial Total */}
+          <div
+            onClick={() => onNavigateToHistory?.()}
+            className="col-span-2 sm:col-span-1 p-3 sm:p-4 rounded-xl sm:rounded-2xl bg-white border border-slate-200 hover:border-blue-400 cursor-pointer transition-all"
+          >
+            <p className="text-[11px] sm:text-xs font-semibold text-slate-500">Historial de Pedidos</p>
+            <h4 className="text-xl sm:text-2xl font-black text-slate-900 mt-0.5">{counts.historyTotal}</h4>
+            <p className="text-[10px] sm:text-[11px] text-blue-600 font-medium">Confirmados y cancelados →</p>
+          </div>
+        </div>
+      )}
 
       {/* Filter and Search Bar */}
       <div className="p-3 sm:p-4 rounded-xl sm:rounded-2xl bg-white border border-slate-200 shadow-2xs flex flex-wrap items-center justify-between gap-3">
-        {/* Status Pill Tabs */}
-        <div className="flex items-center gap-1.5 p-1 bg-slate-100 rounded-xl overflow-x-auto text-xs w-full sm:w-auto">
-          <button
-            onClick={() => setStatusFilter('all')}
-            className={`px-3 py-1.5 rounded-lg font-bold transition-all cursor-pointer whitespace-nowrap ${
-              statusFilter === 'all'
-                ? 'bg-white text-slate-900 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            Todos ({counts.total})
-          </button>
-          <button
-            onClick={() => setStatusFilter('pendiente')}
-            className={`flex items-center gap-1 px-3 py-1.5 rounded-lg font-bold transition-all cursor-pointer whitespace-nowrap ${
-              statusFilter === 'pendiente'
-                ? 'bg-amber-500 text-white shadow-xs'
-                : 'text-amber-800 hover:bg-amber-100/60'
-            }`}
-          >
-            <Clock className="w-3.5 h-3.5" />
-            <span>Pendientes ({counts.pending})</span>
-          </button>
-          <button
-            onClick={() => setStatusFilter('confirmado')}
-            className={`flex items-center gap-1 px-3 py-1.5 rounded-lg font-bold transition-all cursor-pointer whitespace-nowrap ${
-              statusFilter === 'confirmado'
-                ? 'bg-emerald-600 text-white shadow-xs'
-                : 'text-emerald-800 hover:bg-emerald-100/60'
-            }`}
-          >
-            <CheckCircle2 className="w-3.5 h-3.5" />
-            <span>Confirmados ({counts.confirmed})</span>
-          </button>
-          <button
-            onClick={() => setStatusFilter('cancelado')}
-            className={`flex items-center gap-1 px-3 py-1.5 rounded-lg font-bold transition-all cursor-pointer whitespace-nowrap ${
-              statusFilter === 'cancelado'
-                ? 'bg-slate-600 text-white shadow-xs'
-                : 'text-slate-600 hover:bg-slate-200'
-            }`}
-          >
-            <XCircle className="w-3.5 h-3.5" />
-            <span>Cancelados ({counts.cancelled})</span>
-          </button>
-        </div>
+        {isHistoryMode ? (
+          /* Status Pill Tabs (Historial) */
+          <div className="flex items-center gap-1.5 p-1 bg-slate-100 rounded-xl overflow-x-auto text-xs w-full sm:w-auto">
+            <button
+              onClick={() => setStatusFilter('all')}
+              className={`px-3 py-1.5 rounded-lg font-bold transition-all cursor-pointer whitespace-nowrap ${
+                statusFilter === 'all'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Todos ({counts.historyTotal})
+            </button>
+            <button
+              onClick={() => setStatusFilter('confirmado')}
+              className={`flex items-center gap-1 px-3 py-1.5 rounded-lg font-bold transition-all cursor-pointer whitespace-nowrap ${
+                statusFilter === 'confirmado'
+                  ? 'bg-emerald-600 text-white shadow-xs'
+                  : 'text-emerald-800 hover:bg-emerald-100/60'
+              }`}
+            >
+              <CheckCircle2 className="w-3.5 h-3.5" />
+              <span>Confirmados ({counts.confirmed})</span>
+            </button>
+            <button
+              onClick={() => setStatusFilter('cancelado')}
+              className={`flex items-center gap-1 px-3 py-1.5 rounded-lg font-bold transition-all cursor-pointer whitespace-nowrap ${
+                statusFilter === 'cancelado'
+                  ? 'bg-slate-600 text-white shadow-xs'
+                  : 'text-slate-600 hover:bg-slate-200'
+              }`}
+            >
+              <XCircle className="w-3.5 h-3.5" />
+              <span>Cancelados ({counts.cancelled})</span>
+            </button>
+          </div>
+        ) : (
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 font-bold text-xs">
+              <Clock className="w-3.5 h-3.5 text-amber-600" />
+              <span>Pendientes de confirmación ({counts.pending})</span>
+            </span>
+            {onNavigateToHistory && (
+              <button
+                type="button"
+                onClick={onNavigateToHistory}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs transition-colors cursor-pointer"
+              >
+                <History className="w-3.5 h-3.5" />
+                <span>Ir al Historial ({counts.historyTotal})</span>
+              </button>
+            )}
+          </div>
+        )}
 
         {/* Search & Sync */}
         <div className="flex items-center gap-2 w-full sm:w-auto">
@@ -403,7 +474,7 @@ export const AdminOrdersView: React.FC = () => {
               type="text"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="Buscar Nº, cliente, CUIT, SKU..."
+              placeholder="Buscar Nº, cliente, CUIT, producto..."
               className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all"
             />
           </div>
@@ -471,14 +542,26 @@ export const AdminOrdersView: React.FC = () => {
           <div className="w-12 h-12 mx-auto rounded-full bg-slate-100 text-slate-400 flex items-center justify-center">
             <PackageX className="w-6 h-6" />
           </div>
-          <h4 className="text-sm font-bold text-slate-700">No se encontraron pedidos</h4>
+          <h4 className="text-sm font-bold text-slate-700">
+            {isHistoryMode ? 'No se encontraron pedidos en el historial' : 'No hay pedidos pendientes'}
+          </h4>
           <p className="text-xs text-slate-400 max-w-sm mx-auto">
             {searchTerm
               ? 'No hay pedidos que coincidan con la búsqueda ingresada.'
-              : statusFilter === 'pendiente'
-              ? '¡Excelente! No hay pedidos pendientes de confirmación en este momento.'
-              : 'Aún no se han registrado pedidos en esta sección.'}
+              : isHistoryMode
+              ? 'Cuando confirmes o canceles pedidos, aparecerán registrados acá en el historial.'
+              : '¡Excelente! No hay pedidos pendientes de confirmación en este momento. Los pedidos confirmados pasan automáticamente al Historial de Pedidos.'}
           </p>
+          {!isHistoryMode && counts.historyTotal > 0 && onNavigateToHistory && (
+            <button
+              type="button"
+              onClick={onNavigateToHistory}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow-xs transition-colors cursor-pointer"
+            >
+              <History className="w-3.5 h-3.5" />
+              <span>Ver Historial de Pedidos ({counts.historyTotal})</span>
+            </button>
+          )}
         </div>
       ) : (
         <>
