@@ -248,7 +248,6 @@ export const exportOrderToExcel = async (order: Order, exchangeRate: number): Pr
       : 'Envío / Expreso al Interior';
 
   const customerName = sanitizeForExport(order.buyerName || order.userBusinessName || 'Comercio B2B');
-  const totalUnitsPre = order.items.reduce((acc, it) => acc + it.quantity, 0);
 
   // Row 1: Top breathing margin
   sheet.getRow(1).height = 10;
@@ -347,8 +346,8 @@ export const exportOrderToExcel = async (order: Order, exchangeRate: number): Pr
     {
       leftLabel: 'Facturación',
       leftValue: sanitizeForExport(order.invoiceType || '—'),
-      rightLabel: 'Resumen',
-      rightValue: `${order.items.length} ${order.items.length === 1 ? 'artículo' : 'artículos'}  ·  ${totalUnitsPre} ${totalUnitsPre === 1 ? 'unidad' : 'unidades'}`,
+      rightLabel: '',
+      rightValue: '',
     },
   ];
 
@@ -390,12 +389,17 @@ export const exportOrderToExcel = async (order: Order, exchangeRate: number): Pr
     for (let col = 2; col <= 6; col++) {
       const cell = sheet.getCell(r, col);
       cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: COLOR_WHITE } };
+      const isRightEmptyNext = idx === metaRows.length - 2 && !metaRows[idx + 1].rightLabel;
+      const bottomBorder = isLastMeta
+        ? { style: 'thin' as const, color: { argb: COLOR_BORDER } }
+        : isRightEmptyNext && col >= 4
+        ? undefined
+        : { style: 'hair' as const, color: { argb: COLOR_BORDER } };
+
       cell.border = {
         left: col === 2 || col === 4 ? { style: 'thin', color: { argb: COLOR_BORDER } } : undefined,
         right: col === 6 ? { style: 'thin', color: { argb: COLOR_BORDER } } : undefined,
-        bottom: isLastMeta
-          ? { style: 'thin', color: { argb: COLOR_BORDER } }
-          : { style: 'hair', color: { argb: COLOR_BORDER } },
+        bottom: bottomBorder,
       };
     }
 
