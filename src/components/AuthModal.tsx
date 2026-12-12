@@ -51,7 +51,7 @@ export const AuthModal: React.FC = () => {
   const [registeredSuccessData, setRegisteredSuccessData] = useState<{
     businessName: string;
     cuit: string;
-    phone: string;
+    email: string;
   } | null>(null);
 
   // Sync tab with context when modal opens
@@ -134,7 +134,7 @@ export const AuthModal: React.FC = () => {
         setRegisteredSuccessData({
           businessName: regBusinessName.trim(),
           cuit: regCuit.trim(),
-          phone: regPhone.trim(),
+          email: regEmail.trim(),
         });
         setRegPassword('');
         setRegConfirmPassword('');
@@ -216,9 +216,9 @@ export const AuthModal: React.FC = () => {
                   </p>
                 </div>
                 <div className="flex items-start gap-2">
-                  <MessageCircle className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                  <Mail className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
                   <p>
-                    Te notificaremos vía WhatsApp al <strong>{registeredSuccessData.phone}</strong> apenas tu cuenta sea activada para que puedas realizar tus pedidos.
+                    Te notificaremos por correo electrónico a <strong>{registeredSuccessData.email}</strong> apenas tu cuenta sea activada para que puedas realizar tus pedidos.
                   </p>
                 </div>
               </div>

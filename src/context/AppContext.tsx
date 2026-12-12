@@ -1413,7 +1413,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           success: false,
           status: 'pendiente',
           user: target,
-          message: `Tu solicitud para "${target.businessName}" se encuentra en proceso de revisión por administración. Te notificaremos por WhatsApp en cuanto esté aprobada.`,
+          message: `Tu solicitud para "${target.businessName}" se encuentra en proceso de revisión por administración. Te notificaremos por correo electrónico a ${target.email} en cuanto esté aprobada.`,
         };
       }
 
