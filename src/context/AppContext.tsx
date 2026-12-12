@@ -1618,6 +1618,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const target = b2bUsers.find((u) => u.id === userId);
     if (!target) return false;
 
+    const wasAlreadyApproved = target.status === 'aprobado';
     const approvedAt = new Date().toISOString();
     const updatedUser: User = {
       ...target,
@@ -1626,6 +1627,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
 
     const client = getSupabaseClient();
+    let adminAccessToken = '';
     if (client) {
       try {
         await client
@@ -1635,6 +1637,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             approved_at: approvedAt,
           })
           .or(`id.eq.${userId},email.ilike.${target.email}`);
+
+        const { data: sessionData } = await client.auth.getSession();
+        adminAccessToken = sessionData.session?.access_token || '';
       } catch (e) {
         console.error('[Supabase Approve User Error]:', e);
       }
@@ -1648,6 +1653,47 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (user && (user.id === userId || user.email.toLowerCase() === target.email.toLowerCase())) {
       setUser({ ...updatedUser, isAuthenticated: true });
     }
+
+    // Enviar email automático de confirmación al cliente aprobado
+    if (!wasAlreadyApproved && target.email && adminAccessToken) {
+      try {
+        const emailRes = await fetch('/api/send-approval-email', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${adminAccessToken}`,
+          },
+          body: JSON.stringify({
+            to: target.email,
+            businessName: target.businessName,
+          }),
+        });
+
+        if (emailRes.ok) {
+          showToast(
+            `Cliente "${target.businessName}" aprobado y email de confirmación enviado.`,
+            'success'
+          );
+          return true;
+        }
+
+        const errData = (await emailRes.json().catch(() => ({}))) as { error?: string };
+        console.warn('[Approval Email Warning]:', errData.error || emailRes.status);
+        showToast(
+          `Cliente "${target.businessName}" aprobado, pero no se pudo enviar el email automático.`,
+          'warning'
+        );
+        return true;
+      } catch (emailErr) {
+        console.warn('[Approval Email Error]:', emailErr);
+        showToast(
+          `Cliente "${target.businessName}" aprobado, pero no se pudo enviar el email automático.`,
+          'warning'
+        );
+        return true;
+      }
+    }
+
     showToast(`Cliente "${target.businessName}" aprobado con éxito.`, 'success');
     return true;
   };
