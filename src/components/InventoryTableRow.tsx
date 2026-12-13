@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Product, DollarRateKey, DollarRatesMap } from '../types';
-import { DEFAULT_PRODUCT_IMAGE } from '../lib/constants';
+import { DEFAULT_PRODUCT_IMAGE, resolveProductImageUrl } from '../lib/constants';
 import { cleanFloat } from '../lib/supabase';
 import { Check, Edit, Trash2, Loader2, CheckCircle2 } from 'lucide-react';
 
@@ -270,7 +270,7 @@ export const InventoryTableRow: React.FC<InventoryTableRowProps> = React.memo(({
       <td className="p-3 text-center">
         <div className="w-11 h-11 rounded-lg border border-slate-200 bg-white p-1 flex items-center justify-center overflow-hidden mx-auto">
           <img
-            src={product.imageUrl || DEFAULT_PRODUCT_IMAGE}
+            src={resolveProductImageUrl(product.imageUrl)}
             alt={product.name}
             loading="lazy"
             className="max-h-full max-w-full object-contain"

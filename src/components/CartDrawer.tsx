@@ -1,7 +1,7 @@
 import React from 'react';
 import { useApp } from '../context/AppContext';
 import { getProductPriceARS, formatARS } from '../lib/supabase';
-import { DEFAULT_PRODUCT_IMAGE } from '../lib/constants';
+import { DEFAULT_PRODUCT_IMAGE, resolveProductImageUrl } from '../lib/constants';
 import {
   X,
   Trash2,
@@ -105,7 +105,7 @@ export const CartDrawer: React.FC = () => {
                 return (
                   <div key={item.product.id} className="pt-3 first:pt-0 flex gap-3 items-center">
                     <img
-                      src={item.product.imageUrl || DEFAULT_PRODUCT_IMAGE}
+                      src={resolveProductImageUrl(item.product.imageUrl)}
                       alt={item.product.name}
                       className="w-14 h-14 rounded-lg object-contain bg-white border border-slate-200 p-1 shrink-0"
                       onError={(e) => {

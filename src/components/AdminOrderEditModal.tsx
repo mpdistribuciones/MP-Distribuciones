@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { Order, CartItem, Product } from '../types';
 import { cleanFloat, formatARS } from '../lib/supabase';
+import { resolveProductImageUrl } from '../lib/constants';
 
 interface AdminOrderEditModalProps {
   isOpen: boolean;
@@ -202,7 +203,7 @@ export const AdminOrderEditModal: React.FC<AdminOrderEditModalProps> = ({
                             <div className="flex items-center gap-2.5 min-w-0">
                               {prod.imageUrl ? (
                                 <img
-                                  src={prod.imageUrl}
+                                  src={resolveProductImageUrl(prod.imageUrl)}
                                   alt={prod.name}
                                   className="w-8 h-8 object-contain rounded border border-slate-200 bg-white shrink-0"
                                 />
@@ -263,7 +264,7 @@ export const AdminOrderEditModal: React.FC<AdminOrderEditModalProps> = ({
                     <div className="flex items-center gap-3 min-w-[200px] flex-1">
                       {it.product.imageUrl ? (
                         <img
-                          src={it.product.imageUrl}
+                          src={resolveProductImageUrl(it.product.imageUrl)}
                           alt={it.product.name}
                           className="w-10 h-10 object-contain rounded-lg border border-slate-200 bg-white shrink-0"
                         />

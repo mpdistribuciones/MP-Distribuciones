@@ -3,7 +3,7 @@ import { Product } from '../types';
 import { useApp } from '../context/AppContext';
 import { getProductPriceARS, formatARS } from '../lib/supabase';
 import { Plus, Minus, Eye, CheckCircle2, Lock } from 'lucide-react';
-import { DEFAULT_PRODUCT_IMAGE } from '../lib/constants';
+import { DEFAULT_PRODUCT_IMAGE, resolveProductImageUrl } from '../lib/constants';
 
 interface ProductCardProps {
   product: Product;
@@ -54,7 +54,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product }) => {
         className="relative w-full h-44 flex items-center justify-center p-2 bg-white rounded-lg cursor-pointer overflow-hidden"
       >
         <img
-          src={product.imageUrl || DEFAULT_PRODUCT_IMAGE}
+          src={resolveProductImageUrl(product.imageUrl)}
           alt={product.name}
           loading="lazy"
           className="max-h-full max-w-full object-contain group-hover:scale-105 transition-transform duration-300"

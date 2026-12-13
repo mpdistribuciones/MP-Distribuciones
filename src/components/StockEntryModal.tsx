@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { useApp } from '../context/AppContext';
 import { Product } from '../types';
-import { DEFAULT_PRODUCT_IMAGE } from '../lib/constants';
+import { DEFAULT_PRODUCT_IMAGE, resolveProductImageUrl } from '../lib/constants';
 import { cleanFloat, formatARS } from '../lib/supabase';
 import {
   X,
@@ -311,7 +311,7 @@ export const StockEntryModal: React.FC<StockEntryModalProps> = ({
                         >
                           <div className="flex items-center gap-3 min-w-0">
                             <img
-                              src={product.imageUrl || DEFAULT_PRODUCT_IMAGE}
+                              src={resolveProductImageUrl(product.imageUrl)}
                               alt={product.name}
                               onError={(e) => {
                                 e.currentTarget.src = DEFAULT_PRODUCT_IMAGE;
@@ -397,7 +397,7 @@ export const StockEntryModal: React.FC<StockEntryModalProps> = ({
               <div className="p-4 rounded-2xl bg-blue-50/60 border border-blue-200 flex items-center justify-between gap-3">
                 <div className="flex items-center gap-3 min-w-0">
                   <img
-                    src={selectedProduct.imageUrl || DEFAULT_PRODUCT_IMAGE}
+                    src={resolveProductImageUrl(selectedProduct.imageUrl)}
                     alt={selectedProduct.name}
                     onError={(e) => {
                       e.currentTarget.src = DEFAULT_PRODUCT_IMAGE;

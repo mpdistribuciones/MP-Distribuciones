@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Product, Category, DollarRateKey } from '../types';
 import { useApp } from '../context/AppContext';
 import { isSupabaseConfigured, uploadProductImage, cleanFloat, formatARS } from '../lib/supabase';
-import { DEFAULT_PRODUCT_IMAGE } from '../lib/constants';
+import { DEFAULT_PRODUCT_IMAGE, resolveProductImageUrl } from '../lib/constants';
 import {
   X,
   Plus,
@@ -804,7 +804,7 @@ export const AdminProductModal: React.FC<AdminProductModalProps> = ({
               <div className="flex items-center gap-3 pt-1">
                 <div className="w-16 h-16 rounded-xl border border-slate-300 bg-white p-1.5 shrink-0 flex items-center justify-center overflow-hidden shadow-xs relative">
                   <img
-                    src={imageUrl || DEFAULT_PRODUCT_IMAGE}
+                    src={resolveProductImageUrl(imageUrl)}
                     alt="Preview"
                     className="max-h-full max-w-full object-contain"
                     onError={(e) => {

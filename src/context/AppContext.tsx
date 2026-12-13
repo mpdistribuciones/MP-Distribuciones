@@ -2900,32 +2900,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       })
       .on(
         'postgres_changes',
-        { event: '*', schema: 'public', table: 'orders' },
-        (payload) => {
-          console.log('⚡ [Realtime Postgres Changes] orders:', payload);
-          if (payload.eventType === 'INSERT') {
-            const newOrder = dbToOrder(payload.new);
-            setOrders((prev) => {
-              if (prev.some((o) => o.id === newOrder.id || o.orderNumber === newOrder.orderNumber)) {
-                return prev;
-              }
-              return [newOrder, ...prev];
-            });
-            playOrderSound();
-            showToast(`🔔 ¡Nuevo pedido recibido: #${newOrder.orderNumber}!`, 'info');
-          } else if (payload.eventType === 'UPDATE') {
-            const updated = dbToOrder(payload.new);
-            setOrders((prev) => prev.map((o) => (o.id === updated.id ? updated : o)));
-          } else if (payload.eventType === 'DELETE') {
-            const deletedId = String(payload.old?.id);
-            if (deletedId) {
-              setOrders((prev) => prev.filter((o) => o.id !== deletedId));
-            }
-          }
-        }
-      )
-      .on(
-        'postgres_changes',
         { event: '*', schema: 'public', table: 'products' },
         (payload) => {
           if (payload.eventType === 'INSERT') {
@@ -3085,16 +3059,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   }, [isAdminLoggedIn]);
 
-  // Sincronización automática continua para administradores (cada 4s mientras la pantalla esté activa)
+  // Sincronización automática de respaldo para administradores (cada 60s; Realtime cubre el tiempo real)
   useEffect(() => {
     if (!isAdminLoggedIn && !isAdminView) return;
 
-    // Respaldo cada 4 segundos solo si la pestaña está visible (0 consumo al minimizar o cambiar de app)
     const interval = setInterval(() => {
       if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
         syncOrders();
       }
-    }, 4000);
+    }, 60000);
 
     return () => {
       clearInterval(interval);

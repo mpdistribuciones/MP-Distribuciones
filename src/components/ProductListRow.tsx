@@ -3,7 +3,7 @@ import { Product } from '../types';
 import { useApp } from '../context/AppContext';
 import { getProductPriceARS, formatARS } from '../lib/supabase';
 import { Plus, Minus, Eye, Lock } from 'lucide-react';
-import { DEFAULT_PRODUCT_IMAGE } from '../lib/constants';
+import { DEFAULT_PRODUCT_IMAGE, resolveProductImageUrl } from '../lib/constants';
 
 interface ProductListRowProps {
   product: Product;
@@ -54,7 +54,7 @@ export const ProductListRow: React.FC<ProductListRowProps> = ({ product }) => {
           className="w-10 h-10 sm:w-12 sm:h-12 bg-white rounded-lg border border-slate-200 p-1 flex items-center justify-center cursor-pointer hover:border-blue-400"
         >
           <img
-            src={product.imageUrl || DEFAULT_PRODUCT_IMAGE}
+            src={resolveProductImageUrl(product.imageUrl)}
             alt={product.name}
             loading="lazy"
             className="max-h-full max-w-full object-contain"

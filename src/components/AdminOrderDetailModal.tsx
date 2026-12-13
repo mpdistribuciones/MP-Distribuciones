@@ -1,4 +1,5 @@
 import React from 'react';
+import { resolveProductImageUrl } from '../lib/constants';
 import {
   X,
   User as UserIcon,
@@ -287,7 +288,7 @@ export const AdminOrderDetailModal: React.FC<AdminOrderDetailModalProps> = ({
                   <div className="flex items-center gap-3">
                     {it.product.imageUrl ? (
                       <img
-                        src={it.product.imageUrl}
+                        src={resolveProductImageUrl(it.product.imageUrl)}
                         alt={it.product.name}
                         className="w-12 h-12 object-contain rounded-lg border border-slate-200 bg-white shrink-0"
                       />

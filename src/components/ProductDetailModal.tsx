@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { getProductPriceARS, formatARS } from '../lib/supabase';
-import { DEFAULT_PRODUCT_IMAGE } from '../lib/constants';
+import { DEFAULT_PRODUCT_IMAGE, resolveProductImageUrl } from '../lib/constants';
 import {
   X,
   CheckCircle2,
@@ -64,7 +64,7 @@ export const ProductDetailModal: React.FC = () => {
           <div className="space-y-4">
             <div className="relative w-full pt-[85%] rounded-2xl bg-white overflow-hidden border border-slate-200 flex items-center justify-center p-4">
               <img
-                src={product.imageUrl || DEFAULT_PRODUCT_IMAGE}
+                src={resolveProductImageUrl(product.imageUrl)}
                 alt={product.name}
                 className="absolute inset-0 w-full h-full object-contain p-4"
                 onError={(e) => {
