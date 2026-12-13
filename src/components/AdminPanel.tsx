@@ -10,6 +10,7 @@ import * as XLSX from 'xlsx';
 import { exportStockCatalog } from '../utils/exportUtils';
 import { AdminOrdersView } from './AdminOrdersView';
 import { AdminUsersView } from './AdminUsersView';
+import { AdminCreateOrderModal } from './AdminCreateOrderModal';
 import {
   Search,
   Download,
@@ -67,6 +68,7 @@ export const AdminPanel: React.FC = () => {
 
   // Active view tab: 'inventory' | 'orders' | 'order_history' | 'users'
   const [activeTab, setActiveTab] = useState<'inventory' | 'orders' | 'order_history' | 'users'>('inventory');
+  const [isCreateOrderModalOpen, setIsCreateOrderModalOpen] = useState(false);
   const pendingOrdersCount = useMemo(
     () => orders.filter((o) => o.status === 'pendiente' || o.status === 'enviado').length,
     [orders]
@@ -830,6 +832,16 @@ export const AdminPanel: React.FC = () => {
               )}
             </button>
           </div>
+
+          <button
+            type="button"
+            onClick={() => setIsCreateOrderModalOpen(true)}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold shadow-sm transition-all cursor-pointer shrink-0"
+            title="Cargar un pedido de mostrador / cliente en el local"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Nuevo Pedido (Local)</span>
+          </button>
         </div>
 
         {activeTab === 'orders' ? (
@@ -1515,6 +1527,12 @@ export const AdminPanel: React.FC = () => {
       <SupabaseModal
         isOpen={isSupabaseModalOpen}
         onClose={() => setIsSupabaseModalOpen(false)}
+      />
+
+      {/* Local / Counter POS Order Creation Modal */}
+      <AdminCreateOrderModal
+        isOpen={isCreateOrderModalOpen}
+        onClose={() => setIsCreateOrderModalOpen(false)}
       />
     </div>
   );

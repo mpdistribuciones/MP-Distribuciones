@@ -9,6 +9,8 @@ import {
   ViewMode,
   Order,
   OrderStatus,
+  DeliveryMethod,
+  InvoiceType,
   DollarRateKey,
   DollarRatesMap,
 } from '../types';
@@ -121,6 +123,25 @@ interface AppContextType {
   // Order History & Management
   orders: Order[];
   createOrder: (orderData: Omit<Order, 'id' | 'orderNumber' | 'date' | 'status'>) => Order;
+  createAdminOrder: (params: {
+    userId?: string;
+    userBusinessName: string;
+    buyerName: string;
+    cuit?: string;
+    phone?: string;
+    deliveryMethod: DeliveryMethod;
+    shippingAddress?: string;
+    invoiceType: InvoiceType;
+    notes?: string;
+    items: CartItem[];
+    confirmImmediately: boolean;
+    allowNegativeStock?: boolean;
+  }) => Promise<{
+    success: boolean;
+    order?: Order;
+    error?: string;
+    shortages?: { item: CartItem; available: number; requested: number }[];
+  }>;
   repeatOrder: (order: Order) => void;
   confirmOrder: (
     orderId: string,
@@ -2057,6 +2078,209 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const openOrderHistoryModal = () => setIsOrderHistoryModalOpen(true);
   const closeOrderHistoryModal = () => setIsOrderHistoryModalOpen(false);
 
+  const localAdminCreatedOrderIdsRef = useRef<Set<string>>(new Set());
+
+  const createAdminOrder = async (params: {
+    userId?: string;
+    userBusinessName: string;
+    buyerName: string;
+    cuit?: string;
+    phone?: string;
+    deliveryMethod: DeliveryMethod;
+    shippingAddress?: string;
+    invoiceType: InvoiceType;
+    notes?: string;
+    items: CartItem[];
+    confirmImmediately: boolean;
+    allowNegativeStock?: boolean;
+  }): Promise<{
+    success: boolean;
+    order?: Order;
+    error?: string;
+    shortages?: { item: CartItem; available: number; requested: number }[];
+  }> => {
+    const validItems = params.items.filter((it) => it.quantity > 0);
+    if (validItems.length === 0) {
+      return { success: false, error: 'Agregá al menos un producto al pedido.' };
+    }
+
+    // Validar faltantes de stock cuando se confirma y cierra inmediatamente
+    if (params.confirmImmediately && !params.allowNegativeStock) {
+      const shortages: { item: CartItem; available: number; requested: number }[] = [];
+      for (const item of validItems) {
+        const prod = products.find((p) => p.id === item.product.id || p.name === item.product.name);
+        const available = prod?.stockQuantity ?? 0;
+        if (available < item.quantity) {
+          shortages.push({
+            item,
+            available,
+            requested: item.quantity,
+          });
+        }
+      }
+      if (shortages.length > 0) {
+        return {
+          success: false,
+          error: 'stock_shortage',
+          shortages,
+        };
+      }
+    }
+
+    // Congelar precios exactos de lista en cada ítem (sin redondeos)
+    const itemsWithExactListPrices: CartItem[] = validItems.map((it) => {
+      const freshProd = products.find((p) => p.id === it.product.id) || it.product;
+      const prodRate = getDollarRateForProduct(freshProd);
+      const exactUnitARS = getProductPriceARS(freshProd, prodRate);
+      const exactUnitUSD =
+        freshProd.priceUSD && freshProd.priceUSD > 0
+          ? cleanFloat(freshProd.priceUSD)
+          : cleanFloat(exactUnitARS / (prodRate || exchangeRate || 1350));
+
+      return {
+        quantity: it.quantity,
+        product: {
+          ...freshProd,
+          priceARS: exactUnitARS,
+          priceUSD: exactUnitUSD,
+        },
+      };
+    });
+
+    const totalARS = cleanFloat(
+      itemsWithExactListPrices.reduce((acc, it) => acc + (it.product.priceARS || 0) * it.quantity, 0)
+    );
+    const totalUSD = cleanFloat(
+      itemsWithExactListPrices.reduce((acc, it) => acc + (it.product.priceUSD || 0) * it.quantity, 0)
+    );
+
+    const now = new Date();
+    const month = String(now.getMonth() + 1).padStart(2, '0');
+    const orderNumber = `MP-${now.getFullYear()}${month}-${Date.now().toString().slice(-6)}`;
+    const newId = 'ord_' + Date.now() + Math.random().toString(36).substring(2, 6);
+
+    const newOrder: Order = {
+      id: newId,
+      orderNumber,
+      userId: params.userId || undefined,
+      userBusinessName: params.userBusinessName.trim() || params.buyerName.trim() || 'Consumidor Final',
+      buyerName: params.buyerName.trim() || params.userBusinessName.trim() || 'Consumidor Final',
+      cuit: (params.cuit || '').trim(),
+      phone: (params.phone || '').trim(),
+      deliveryMethod: params.deliveryMethod,
+      shippingAddress:
+        (params.shippingAddress || '').trim() ||
+        (params.deliveryMethod === 'pickup' ? 'Retiro en Local (San Nicolás 2277, Rosario)' : ''),
+      invoiceType: params.invoiceType,
+      notes: (params.notes || '').trim() || undefined,
+      items: itemsWithExactListPrices,
+      totalUSD,
+      totalARS,
+      date: now.toISOString(),
+      status: params.confirmImmediately ? 'confirmado' : 'pendiente',
+      confirmedAt: params.confirmImmediately ? now.toISOString() : undefined,
+    };
+
+    // Evitar que el eco Realtime dispare sonido/toast de "pedido entrante" al propio admin
+    localAdminCreatedOrderIdsRef.current.add(newOrder.id);
+
+    const client = getSupabaseClient();
+    const stockUpdates: { id: string; name: string; quantitySold: number; newStock: number }[] = [];
+
+    try {
+      // 1. Insertar pedido en Supabase
+      if (client) {
+        const { error: insertErr } = await client.from('orders').insert([orderToDb(newOrder)]);
+        if (insertErr) {
+          throw new Error(`Error al guardar el pedido en Supabase: ${insertErr.message}`);
+        }
+      }
+
+      // 2. Si se confirma y cierra en el acto, descontar stock en Supabase y Google Sheets
+      if (params.confirmImmediately) {
+        for (const item of itemsWithExactListPrices) {
+          const prod = products.find((p) => p.id === item.product.id || p.name === item.product.name);
+          if (prod) {
+            const currentStock = prod.stockQuantity ?? 0;
+            const newStock = params.allowNegativeStock
+              ? currentStock - item.quantity
+              : Math.max(0, currentStock - item.quantity);
+
+            stockUpdates.push({
+              id: prod.id,
+              name: prod.name,
+              quantitySold: item.quantity,
+              newStock,
+            });
+
+            if (client) {
+              const { error: stockErr } = await client
+                .from('products')
+                .update({
+                  stock_quantity: newStock,
+                  in_stock: newStock > 0,
+                  updated_at: new Date().toISOString(),
+                })
+                .eq('id', prod.id);
+
+              if (stockErr) {
+                throw new Error(`Error al descontar stock (${prod.name}): ${stockErr.message}`);
+              }
+            }
+          }
+        }
+
+        if (stockUpdates.length > 0) {
+          setProducts((prev) =>
+            prev.map((p) => {
+              const upd = stockUpdates.find((u) => u.id === p.id);
+              return upd ? { ...p, stockQuantity: upd.newStock, inStock: upd.newStock > 0 } : p;
+            })
+          );
+
+          void syncChangeToGoogleSheets(
+            {
+              action: 'deduct_order_stock',
+              orderNumber: newOrder.orderNumber,
+              items: stockUpdates,
+            },
+            { warnOnFailure: true }
+          );
+        }
+      }
+
+      // 3. Actualizar estado local de pedidos
+      setOrders((prev) => {
+        const next = [newOrder, ...prev.filter((o) => o.id !== newOrder.id)];
+        try {
+          localStorage.setItem(LOCAL_STORAGE_KEY_ORDERS, JSON.stringify(next));
+        } catch {}
+        return next;
+      });
+
+      if (params.confirmImmediately) {
+        showToast(
+          `Pedido #${newOrder.orderNumber} confirmado y cerrado. Stock actualizado en la web y Google Sheets.`,
+          'success'
+        );
+      } else {
+        showToast(
+          `Pedido #${newOrder.orderNumber} guardado como pendiente en Pedidos Recibidos.`,
+          'info'
+        );
+      }
+
+      return { success: true, order: newOrder };
+    } catch (err: any) {
+      localAdminCreatedOrderIdsRef.current.delete(newOrder.id);
+      console.error('[Create Admin Order Error]:', err);
+      const msg = err?.message || 'No se pudo generar el pedido. Reintentá nuevamente.';
+      showToast(msg, 'error');
+      await syncWithSupabase();
+      return { success: false, error: msg };
+    }
+  };
+
   const createOrder = (orderData: Omit<Order, 'id' | 'orderNumber' | 'date' | 'status'>): Order => {
     const now = new Date();
     const month = String(now.getMonth() + 1).padStart(2, '0');
@@ -2979,14 +3203,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           console.log('⚡ [Admin Realtime Postgres Changes] orders:', payload);
           if (payload.eventType === 'INSERT') {
             const newOrder = dbToOrder(payload.new);
+            const isOwnAdminOrder = localAdminCreatedOrderIdsRef.current.has(newOrder.id);
             setOrders((prev) => {
               if (prev.some((o) => o.id === newOrder.id || o.orderNumber === newOrder.orderNumber)) {
                 return prev;
               }
               return [newOrder, ...prev];
             });
-            playOrderSound();
-            showToast(`🔔 ¡Nuevo pedido recibido: #${newOrder.orderNumber}!`, 'info');
+            if (!isOwnAdminOrder) {
+              playOrderSound();
+              showToast(`🔔 ¡Nuevo pedido recibido: #${newOrder.orderNumber}!`, 'info');
+            }
           } else if (payload.eventType === 'UPDATE') {
             const updated = dbToOrder(payload.new);
             setOrders((prev) => prev.map((o) => (o.id === updated.id ? updated : o)));
@@ -3193,6 +3420,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         lastBnaSyncDate,
         orders,
         createOrder,
+        createAdminOrder,
         repeatOrder,
         confirmOrder,
         cancelOrder,
