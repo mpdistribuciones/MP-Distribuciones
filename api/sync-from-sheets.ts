@@ -119,6 +119,22 @@ const decodeBase64ToArrayBuffer = (base64: string): ArrayBuffer => {
   return buffer;
 };
 
+const buildSupabaseAdminHeaders = (
+  serviceKey: string,
+  extra: Record<string, string> = {}
+): Record<string, string> => {
+  const headers: Record<string, string> = {
+    apikey: serviceKey,
+    ...extra,
+  };
+  // Legacy service_role keys are JWTs (eyJ...) and need Authorization: Bearer;
+  // New sb_secret_ keys are NOT JWTs and authenticate via apikey header alone.
+  if (!serviceKey.startsWith('sb_secret_')) {
+    headers.Authorization = `Bearer ${serviceKey}`;
+  }
+  return headers;
+};
+
 const supabaseRest = async <T = unknown>(
   supabaseUrl: string,
   serviceKey: string,
@@ -129,14 +145,10 @@ const supabaseRest = async <T = unknown>(
     prefer?: string;
   } = {}
 ): Promise<{ ok: boolean; status: number; data: T | null; error?: string }> => {
-  const headers: Record<string, string> = {
-    apikey: serviceKey,
-    Authorization: `Bearer ${serviceKey}`,
+  const headers = buildSupabaseAdminHeaders(serviceKey, {
     'Content-Type': 'application/json',
-  };
-  if (options.prefer) {
-    headers.Prefer = options.prefer;
-  }
+    ...(options.prefer ? { Prefer: options.prefer } : {}),
+  });
 
   const res = await fetch(`${supabaseUrl}/rest/v1/${path}`, {
     method: options.method || 'GET',
@@ -784,12 +796,10 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         `${supabaseUrl}/storage/v1/object/product-images/${filePath}`,
         {
           method: 'POST',
-          headers: {
-            apikey: serviceRoleKey,
-            Authorization: `Bearer ${serviceRoleKey}`,
+          headers: buildSupabaseAdminHeaders(serviceRoleKey, {
             'Content-Type': mimeType,
             'x-upsert': 'true',
-          },
+          }),
           body: binaryBuffer,
         }
       );
