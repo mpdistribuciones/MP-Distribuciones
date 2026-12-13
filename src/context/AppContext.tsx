@@ -547,6 +547,59 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } catch {}
   };
 
+  const syncChangeToGoogleSheets = async (
+    payload: Record<string, unknown>,
+    options?: { warnOnFailure?: boolean }
+  ): Promise<boolean> => {
+    const client = getSupabaseClient();
+    if (!client) return false;
+
+    try {
+      const { data: sessionData } = await client.auth.getSession();
+      const token = sessionData.session?.access_token;
+      if (!token) return false;
+
+      const res = await fetch('/api/sync-to-sheets', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(payload),
+      });
+
+      if (!res.ok) {
+        const errData = (await res.json().catch(() => ({}))) as { error?: string };
+        console.warn('[Google Sheets Sync Warning]:', errData.error || res.status);
+        if (options?.warnOnFailure) {
+          showToast('Guardado en la web, pero no se pudo reflejar en Google Sheets.', 'warning');
+        }
+        return false;
+      }
+
+      return true;
+    } catch (err) {
+      console.warn('[Google Sheets Sync Error]:', err);
+      if (options?.warnOnFailure) {
+        showToast('Guardado en la web, pero no se pudo reflejar en Google Sheets.', 'warning');
+      }
+      return false;
+    }
+  };
+
+  const toSheetsProductPayload = (p: Product) => ({
+    id: p.id,
+    name: p.name,
+    category: p.category,
+    stockQuantity: p.stockQuantity,
+    costUSD: p.costUSD ?? null,
+    costARS: p.costARS ?? null,
+    priceARS: p.priceARS ?? getProductPriceARS(p, getDollarRateForProduct(p)),
+    profitMargin: p.profitMargin ?? 15,
+    priceCurrency: p.priceCurrency || 'USD',
+    dollarRateKey: p.dollarRateKey || 'dolar1',
+  });
+
   const updateDollarRates = async (newRates: DollarRatesMap): Promise<boolean> => {
     const sanitized: DollarRatesMap = {
       dolar1: {
@@ -638,6 +691,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     }
 
+    void syncChangeToGoogleSheets(
+      {
+        action: 'update_dollar_rates',
+        rates: {
+          dolar1: sanitized.dolar1.rate,
+          dolar2: sanitized.dolar2.rate,
+          dolar3: sanitized.dolar3.rate,
+        },
+      },
+      { warnOnFailure: true }
+    );
+
     return true;
   };
 
@@ -680,6 +745,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const nextList = [newProduct, ...products];
     setProducts(nextList);
     persistProductAssignmentsBackup(nextList);
+    void syncChangeToGoogleSheets(
+      {
+        action: 'upsert_product',
+        product: toSheetsProductPayload(newProduct),
+      },
+      { warnOnFailure: true }
+    );
     showToast(`Artículo "${newProduct.name.slice(0, 28)}..." creado exitosamente.`, 'success');
     return true;
   };
@@ -722,6 +794,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const nextList = products.map((p) => (p.id === id ? targetUpdated : p));
     setProducts(nextList);
     persistProductAssignmentsBackup(nextList);
+    void syncChangeToGoogleSheets(
+      {
+        action: 'upsert_product',
+        product: toSheetsProductPayload(targetUpdated),
+      },
+      { warnOnFailure: true }
+    );
     showToast('Producto actualizado en catálogo.', 'success');
     return true;
   };
@@ -783,12 +862,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     }
 
+    const existingProd = products.find((p) => p.id === id);
     setProducts((prev) =>
       prev.map((p) =>
         p.id === id
           ? { ...p, stockQuantity: safeStock, inStock: safeStock > 0 }
           : p
       )
+    );
+    void syncChangeToGoogleSheets(
+      {
+        action: 'update_stock',
+        items: [{ id, name: existingProd?.name || '', newStock: safeStock }],
+      },
+      { warnOnFailure: true }
     );
     return true;
   };
@@ -871,20 +958,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     }
 
-    setProducts((prev) =>
-      prev.map((p) =>
-        p.id === id
-          ? {
-              ...p,
-              priceUSD: safeUSD,
-              priceARS: safeARS,
-              costUSD,
-              costARS,
-              profitMargin: newMargin,
-              priceCurrency: actualCurrency,
-            }
-          : p
-      )
+    const updatedForSheets: Product = {
+      ...existing,
+      priceUSD: safeUSD,
+      priceARS: safeARS,
+      costUSD,
+      costARS,
+      profitMargin: newMargin,
+      priceCurrency: actualCurrency,
+    };
+
+    setProducts((prev) => prev.map((p) => (p.id === id ? updatedForSheets : p)));
+    void syncChangeToGoogleSheets(
+      {
+        action: 'upsert_product',
+        product: toSheetsProductPayload(updatedForSheets),
+      },
+      { warnOnFailure: true }
     );
     return true;
   };
@@ -952,6 +1042,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         console.error('[Supabase Update Product Costs Error]:', costError);
         throw costError;
       }
+    }
+
+    const updatedProd = nextList.find((p) => p.id === id);
+    if (updatedProd) {
+      void syncChangeToGoogleSheets(
+        {
+          action: 'upsert_product',
+          product: toSheetsProductPayload(updatedProd),
+        },
+        { warnOnFailure: true }
+      );
     }
   };
 
@@ -2109,7 +2210,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     // Stock deduction & order confirmation wrapped in a rigorous try/catch
     const client = getSupabaseClient();
-    const stockUpdates: { id: string; newStock: number }[] = [];
+    const stockUpdates: { id: string; name: string; quantitySold: number; newStock: number }[] = [];
 
     try {
       for (const item of itemsToProcess) {
@@ -2119,7 +2220,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           const newStock = options?.allowNegativeStock
             ? currentStock - item.quantity
             : Math.max(0, currentStock - item.quantity);
-          stockUpdates.push({ id: prod.id, newStock });
+          stockUpdates.push({
+            id: prod.id,
+            name: prod.name,
+            quantitySold: item.quantity,
+            newStock,
+          });
 
           if (client) {
             const { error: stockError } = await client
@@ -2182,6 +2288,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       };
 
       setOrders((prev) => prev.map((o) => (o.id === orderId ? updatedOrder : o)));
+      if (stockUpdates.length > 0) {
+        void syncChangeToGoogleSheets(
+          {
+            action: 'deduct_order_stock',
+            orderNumber: order.orderNumber,
+            items: stockUpdates,
+          },
+          { warnOnFailure: true }
+        );
+      }
       showToast(`Pedido #${order.orderNumber} confirmado. Stock descontado correctamente.`, 'success');
       return { success: true };
     } catch (err: any) {
