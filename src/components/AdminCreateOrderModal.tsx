@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef } from 'react';
 import {
   X,
   Search,
@@ -59,6 +59,9 @@ export const AdminCreateOrderModal: React.FC<AdminCreateOrderModalProps> = ({
   // Product selection & cart
   const [productSearch, setProductSearch] = useState('');
   const [items, setItems] = useState<CartItem[]>([]);
+  const [pendingProductToAdd, setPendingProductToAdd] = useState<Product | null>(null);
+  const [pendingQtyStr, setPendingQtyStr] = useState('1');
+  const productSearchInputRef = useRef<HTMLInputElement | null>(null);
 
   // Processing, shortages, success
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -142,6 +145,8 @@ export const AdminCreateOrderModal: React.FC<AdminCreateOrderModalProps> = ({
     setNotes('');
     setProductSearch('');
     setItems([]);
+    setPendingProductToAdd(null);
+    setPendingQtyStr('1');
     setFormError(null);
     setShortages(null);
     setCreatedOrder(null);
@@ -155,18 +160,37 @@ export const AdminCreateOrderModal: React.FC<AdminCreateOrderModalProps> = ({
 
   if (!isOpen) return null;
 
-  const handleAddProduct = (prod: Product) => {
+  const openQuantityPrompt = (prod: Product) => {
     setFormError(null);
     setShortages(null);
+    setPendingProductToAdd(prod);
+    setPendingQtyStr('1');
+  };
+
+  const confirmAddPendingProduct = (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (!pendingProductToAdd) return;
+
+    const qty = parseInt(pendingQtyStr, 10);
+    const safeQty = Number.isFinite(qty) && qty >= 1 ? qty : 1;
+    const prod = pendingProductToAdd;
+
     setItems((prev) => {
       const idx = prev.findIndex((it) => it.product.id === prod.id);
       if (idx >= 0) {
         const copy = [...prev];
-        copy[idx] = { ...copy[idx], quantity: copy[idx].quantity + 1 };
+        copy[idx] = { ...copy[idx], quantity: copy[idx].quantity + safeQty };
         return copy;
       }
-      return [...prev, { product: prod, quantity: 1 }];
+      return [...prev, { product: prod, quantity: safeQty }];
     });
+
+    setPendingProductToAdd(null);
+    setPendingQtyStr('1');
+    setProductSearch('');
+    setTimeout(() => {
+      productSearchInputRef.current?.focus();
+    }, 30);
   };
 
   const handleQuantityChange = (productId: string, nextQty: number) => {
@@ -659,6 +683,7 @@ export const AdminCreateOrderModal: React.FC<AdminCreateOrderModalProps> = ({
                 <div className="relative">
                   <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                   <input
+                    ref={productSearchInputRef}
                     type="text"
                     value={productSearch}
                     onChange={(e) => setProductSearch(e.target.value)}
@@ -689,7 +714,8 @@ export const AdminCreateOrderModal: React.FC<AdminCreateOrderModalProps> = ({
                         return (
                           <div
                             key={prod.id}
-                            className="p-2.5 flex items-center justify-between gap-2.5 hover:bg-slate-50 transition-colors"
+                            onClick={() => openQuantityPrompt(prod)}
+                            className="p-2.5 flex items-center justify-between gap-2.5 hover:bg-blue-50/60 transition-colors cursor-pointer"
                           >
                             <div className="flex items-center gap-2.5 min-w-0">
                               <img
@@ -723,11 +749,14 @@ export const AdminCreateOrderModal: React.FC<AdminCreateOrderModalProps> = ({
                               </span>
                               <button
                                 type="button"
-                                onClick={() => handleAddProduct(prod)}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  openQuantityPrompt(prod);
+                                }}
                                 className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs transition-colors cursor-pointer"
                               >
                                 <Plus className="w-3.5 h-3.5" />
-                                <span>{inOrder ? `(${inOrder.quantity})` : 'Agregar'}</span>
+                                <span>{inOrder ? `En lista (${inOrder.quantity})` : 'Seleccionar'}</span>
                               </button>
                             </div>
                           </div>
@@ -886,6 +915,164 @@ export const AdminCreateOrderModal: React.FC<AdminCreateOrderModalProps> = ({
           </>
         )}
       </div>
+
+      {/* Quantity Selection Popup Modal */}
+      {pendingProductToAdd && (() => {
+        const unitARS = getProductExactARS(pendingProductToAdd);
+        const parsedQty = Math.max(0, parseInt(pendingQtyStr, 10) || 0);
+        const alreadyInOrder =
+          items.find((it) => it.product.id === pendingProductToAdd.id)?.quantity || 0;
+        const projectedTotalQty = alreadyInOrder + parsedQty;
+        const exceedsStock = projectedTotalQty > (pendingProductToAdd.stockQuantity ?? 0);
+        const previewSubtotal = cleanFloat(unitARS * (parsedQty || 0));
+
+        return (
+          <div
+            className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs animate-fadeIn"
+            onClick={(e) => {
+              e.stopPropagation();
+              setPendingProductToAdd(null);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') {
+                e.stopPropagation();
+                setPendingProductToAdd(null);
+              }
+            }}
+          >
+            <form
+              onSubmit={confirmAddPendingProduct}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md rounded-2xl bg-white border border-slate-200 shadow-2xl overflow-hidden text-slate-800"
+            >
+              <div className="px-5 py-3.5 bg-slate-900 text-white flex items-center justify-between gap-2">
+                <h4 className="text-sm font-black">¿Cuántas unidades querés agregar?</h4>
+                <button
+                  type="button"
+                  onClick={() => setPendingProductToAdd(null)}
+                  className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-slate-200 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-5 space-y-4">
+                {/* Product summary */}
+                <div className="flex items-center gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200">
+                  <img
+                    src={resolveProductImageUrl(pendingProductToAdd.imageUrl)}
+                    alt={pendingProductToAdd.name}
+                    className="w-12 h-12 object-contain rounded-lg bg-white border border-slate-200 p-1 shrink-0"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="text-xs font-bold text-slate-900 line-clamp-2">
+                      {pendingProductToAdd.name}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 mt-1 text-[11px]">
+                      <span className="font-black text-blue-700">
+                        $ {formatARS(unitARS)} c/u
+                      </span>
+                      <span
+                        className={`font-bold ${
+                          pendingProductToAdd.stockQuantity > 0
+                            ? 'text-emerald-700'
+                            : 'text-rose-600'
+                        }`}
+                      >
+                        Stock: {pendingProductToAdd.stockQuantity} u.
+                      </span>
+                    </div>
+                    {alreadyInOrder > 0 && (
+                      <div className="text-[11px] text-blue-600 font-semibold mt-0.5">
+                        Ya tenés {alreadyInOrder} u. en el pedido (se sumará).
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Quantity controls */}
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-bold text-slate-700 text-center">
+                    Cantidad a agregar
+                  </label>
+                  <div className="flex items-center justify-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = Math.max(1, (parseInt(pendingQtyStr, 10) || 1) - 1);
+                        setPendingQtyStr(String(next));
+                      }}
+                      className="w-11 h-11 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 flex items-center justify-center text-slate-700 cursor-pointer"
+                    >
+                      <Minus className="w-5 h-5" />
+                    </button>
+
+                    <input
+                      type="number"
+                      min={1}
+                      autoFocus
+                      value={pendingQtyStr}
+                      onFocus={(e) => e.currentTarget.select()}
+                      onChange={(e) => {
+                        const raw = e.target.value.replace(/[^0-9]/g, '');
+                        const cleaned = raw.replace(/^0+(?=\d)/, '');
+                        setPendingQtyStr(cleaned);
+                      }}
+                      className="w-24 h-11 text-center text-lg font-black text-slate-900 rounded-xl border-2 border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                    />
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = (parseInt(pendingQtyStr, 10) || 0) + 1;
+                        setPendingQtyStr(String(next));
+                      }}
+                      className="w-11 h-11 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 flex items-center justify-center text-slate-700 cursor-pointer"
+                    >
+                      <Plus className="w-5 h-5" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Subtotal preview & stock note */}
+                <div className="flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs">
+                  <span className="font-semibold text-slate-600">Subtotal a sumar</span>
+                  <span className="text-base font-black text-slate-900">
+                    $ {formatARS(previewSubtotal)}
+                  </span>
+                </div>
+
+                {exceedsStock && (
+                  <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-[11px] font-semibold">
+                    <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                    <span>
+                      Supera el stock disponible ({pendingProductToAdd.stockQuantity} u.). Igual podés agregarlo.
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPendingProductToAdd(null)}
+                  className="px-4 py-2 rounded-xl bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 font-bold text-xs cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={parsedQty < 1}
+                  className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow-sm cursor-pointer disabled:opacity-50"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>Agregar al Pedido</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        );
+      })()}
     </div>
   );
 };
