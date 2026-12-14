@@ -627,6 +627,7 @@ export const AdminCreateOrderModal: React.FC<AdminCreateOrderModalProps> = ({
                       className="w-full px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 text-xs font-medium focus:outline-none focus:border-blue-500"
                     >
                       <option value="Consumidor Final">Consumidor Final</option>
+                      <option value="Remito">Remito</option>
                       <option value="Factura A">Factura A</option>
                       <option value="Factura B">Factura B</option>
                     </select>

@@ -84,7 +84,7 @@ export interface User {
   notes?: string;
 }
 
-export type InvoiceType = 'Factura A' | 'Factura B' | 'Consumidor Final';
+export type InvoiceType = 'Factura A' | 'Factura B' | 'Consumidor Final' | 'Remito';
 
 export type DeliveryMethod =
   | 'pickup' // Retiro en local (San Nicolás 2277, Rosario)
