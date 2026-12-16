@@ -132,9 +132,36 @@ export const AdminPanel: React.FC = () => {
   const totalProducts = products.length;
   const inStockCount = products.filter((p) => p.stockQuantity > 0).length;
   const outOfStockCount = totalProducts - inStockCount;
-  const totalInventoryARS = products.reduce(
-    (acc, p) => acc + (p.priceARS || cleanFloat(p.priceUSD * exchangeRate)) * p.stockQuantity,
-    0
+  const totalInventoryCostARS = cleanFloat(
+    products.reduce((acc, p) => {
+      const qty = Math.max(0, Number(p.stockQuantity) || 0);
+      if (qty === 0) return acc;
+
+      const rateKey =
+        p.dollarRateKey === 'dolar2' || p.dollarRateKey === 'dolar3' ? p.dollarRateKey : 'dolar1';
+      const prodRate = dollarRates[rateKey]?.rate || exchangeRate;
+      const marginFactor = 1 + (p.profitMargin != null ? p.profitMargin : 15) / 100;
+
+      let unitCostARS = 0;
+      if (p.priceCurrency === 'ARS') {
+        if (p.costARS != null && p.costARS > 0) {
+          unitCostARS = p.costARS;
+        } else if (p.priceARS && p.priceARS > 0) {
+          unitCostARS = cleanFloat(p.priceARS / marginFactor);
+        }
+      } else {
+        if (p.costUSD != null && p.costUSD > 0) {
+          unitCostARS = cleanFloat(p.costUSD * prodRate);
+        } else if (p.costARS != null && p.costARS > 0) {
+          unitCostARS = p.costARS;
+        } else {
+          const fallbackSaleARS = p.priceARS || cleanFloat(p.priceUSD * prodRate);
+          unitCostARS = fallbackSaleARS > 0 ? cleanFloat(fallbackSaleARS / marginFactor) : 0;
+        }
+      }
+
+      return acc + cleanFloat(unitCostARS * qty);
+    }, 0)
   );
 
   // Filtered and sorted products list (evaluated over full catalog)
@@ -896,10 +923,10 @@ export const AdminPanel: React.FC = () => {
             <div>
               <p className="text-xs font-semibold text-slate-500">Valor de Inventario</p>
               <h4 className="text-xl sm:text-2xl font-black text-slate-900 mt-0.5">
-                $ {formatARS(totalInventoryARS)}
+                $ {formatARS(totalInventoryCostARS)}
               </h4>
               <p className="text-[10px] text-slate-500 font-mono">
-                Valuado en Pesos Argentinos ($ ARS)
+                Valuado a precio de costo ($ ARS)
               </p>
             </div>
             <div className="w-11 h-11 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
