@@ -105,7 +105,11 @@ const normalizeName = (str: string): string =>
 
 const isPlaceholderImage = (url?: string | null): boolean => {
   if (!url || !url.trim()) return true;
-  return url.includes(DEFAULT_PLACEHOLDER_FRAGMENT) || url.includes('unsplash.com');
+  return (
+    url.includes(DEFAULT_PLACEHOLDER_FRAGMENT) ||
+    url.includes('unsplash.com') ||
+    /^https:\/\/(photos\.app\.goo\.gl|photos\.google\.com|drive\.google\.com)\//i.test(url.trim())
+  );
 };
 
 const decodeBase64ToArrayBuffer = (base64: string): ArrayBuffer => {

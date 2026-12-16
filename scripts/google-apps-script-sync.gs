@@ -600,8 +600,9 @@ function onSheetEditInstallable(e) {
         });
         applyAssignedIds_(sheet, res.assignedIds);
 
-        // Si editaron la columna F (FOTO) de una fila puntual y cambió el enlace, subir foto nueva
-        if (startCol <= 6 && endCol >= 6 && rows.length <= 5) {
+        // Revisar siempre columna F (FOTO) de las filas editadas (aunque hayan tocado A..E):
+        // si hay enlace nuevo/cambiado respecto a _MP_PHOTO_URL, subir foto automáticamente
+        if (rows.length <= 5) {
           const cols = ensureTechnicalColumns_(sheet);
           const idByRow = {};
           (res.assignedIds || []).forEach(function (a) {
@@ -615,7 +616,7 @@ function onSheetEditInstallable(e) {
             const link = getPhotoLinkFromCell_(sheet.getRange(r.rowNumber, 6));
             const prevLink = String(sheet.getRange(r.rowNumber, cols.photoCol).getValue() || '').trim();
             if (link && link !== prevLink) {
-              uploadPhotoForRow_(sheet, r.rowNumber, prodId, link, true);
+              uploadPhotoForRow_(sheet, r.rowNumber, prodId, link, startCol <= 6 && endCol >= 6);
             }
           }
         }
