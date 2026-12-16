@@ -272,7 +272,7 @@ export const SidebarFilters: React.FC<SidebarFiltersProps> = ({
     <>
       {/* Desktop Sticky Left Sidebar */}
       <aside className="hidden lg:block w-64 xl:w-72 flex-shrink-0">
-        <div className="sticky top-20 bg-white rounded-2xl border border-slate-200/90 p-4 shadow-xs">
+        <div className="sticky top-28 bg-white rounded-2xl border border-slate-200/90 p-4 shadow-xs">
           {content}
         </div>
       </aside>
