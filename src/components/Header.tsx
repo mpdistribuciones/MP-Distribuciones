@@ -14,6 +14,7 @@ import {
   Lock,
 } from 'lucide-react';
 import { exportPriceList } from '../utils/exportUtils';
+import { formatARS } from '../lib/supabase';
 
 export const Header: React.FC = () => {
   const {
@@ -23,6 +24,7 @@ export const Header: React.FC = () => {
     openAuthModal,
     openOrderHistoryModal,
     cartCount,
+    cartTotalARS,
     openCartDrawer,
     searchQuery,
     setSearchQuery,
@@ -100,17 +102,22 @@ export const Header: React.FC = () => {
 
           {/* Actions: Ver Pedido */}
           <div className="flex items-center gap-2 shrink-0">
-            {/* Ver Pedido */}
+            {/* Ver Pedido + Importe Total en vivo */}
             <button
               onClick={openCartDrawer}
-              className="flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs sm:text-sm shadow-md hover:shadow-lg transition-all active:scale-95 shrink-0 cursor-pointer"
+              className="flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 py-1.5 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs sm:text-sm shadow-md hover:shadow-lg transition-all active:scale-95 shrink-0 cursor-pointer"
               title="Ver Carrito de Pedido"
             >
-              <ShoppingCart className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+              <ShoppingCart className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
               <span className="hidden sm:inline">Ver Pedido</span>
               {cartCount > 0 && (
                 <span className="px-1.5 py-0.2 rounded-full bg-white text-emerald-800 font-extrabold text-[10px] sm:text-xs">
                   {cartCount}
+                </span>
+              )}
+              {user && cartCount > 0 && (
+                <span className="pl-1.5 border-l border-emerald-400/50 font-black text-[11px] sm:text-xs text-white whitespace-nowrap">
+                  $ {formatARS(cartTotalARS)}
                 </span>
               )}
             </button>
