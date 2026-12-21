@@ -148,7 +148,7 @@ export const CheckoutModal: React.FC = () => {
     // Save order in history
     createOrder({
       userId: user?.id,
-      userBusinessName: buyerName,
+      userBusinessName: user?.businessName || buyerName,
       buyerName,
       cuit,
       phone,

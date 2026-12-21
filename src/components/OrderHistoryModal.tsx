@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { formatARS } from '../lib/supabase';
 import { Order } from '../types';
@@ -11,6 +11,7 @@ import {
   Truck,
   FileText,
   AlertCircle,
+  Loader2,
 } from 'lucide-react';
 
 export const OrderHistoryModal: React.FC = () => {
@@ -25,18 +26,33 @@ export const OrderHistoryModal: React.FC = () => {
     syncOrders,
   } = useApp();
 
+  const [isLoadingHistory, setIsLoadingHistory] = useState(false);
+
   // Sincronizar pedidos con Supabase al abrir el historial
   useEffect(() => {
     if (isOrderHistoryModalOpen && user) {
-      syncOrders();
+      let active = true;
+      setIsLoadingHistory(true);
+      syncOrders(user).finally(() => {
+        if (active) setIsLoadingHistory(false);
+      });
+      return () => {
+        active = false;
+      };
     }
   }, [isOrderHistoryModalOpen, user]);
 
   // Filtrar pedidos del cliente actual con alta tolerancia (por ID, CUIT, Razón Social o backup local)
   const userOrders = useMemo<Order[]>(() => {
     if (!user) return [];
-    const cleanUserCuit = user.cuit ? user.cuit.replace(/[^0-9a-zA-Z]/g, '').toLowerCase() : '';
-    const cleanBusiness = (user.businessName || '').trim().toLowerCase();
+    const cleanUserCuit = user.cuit ? user.cuit.replace(/[^0-9]/g, '') : '';
+    const normalizeBiz = (s?: string) =>
+      String(s || '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .trim()
+        .toLowerCase();
+    const cleanBusiness = normalizeBiz(user.businessName);
 
     // 1. Filtrar desde el estado orders de AppContext
     const matched = orders.filter((o) => {
@@ -44,15 +60,15 @@ export const OrderHistoryModal: React.FC = () => {
       if (o.userId && (o.userId === user.id || (user.id && o.userId.includes(user.id)))) {
         return true;
       }
-      // Coincidencia por CUIT
-      if (cleanUserCuit && cleanUserCuit !== 'sd') {
-        const orderCuit = (o.cuit || '').replace(/[^0-9a-zA-Z]/g, '').toLowerCase();
+      // Coincidencia por CUIT (solo dígitos, tolera guiones)
+      if (cleanUserCuit.length >= 7) {
+        const orderCuit = (o.cuit || '').replace(/[^0-9]/g, '');
         if (orderCuit && orderCuit === cleanUserCuit) return true;
       }
-      // Coincidencia por Razón Social o Nombre
-      if (cleanBusiness) {
-        const orderBiz = (o.userBusinessName || '').trim().toLowerCase();
-        const orderBuyer = (o.buyerName || '').trim().toLowerCase();
+      // Coincidencia por Razón Social o Nombre (normalizada sin tildes)
+      if (cleanBusiness && cleanBusiness !== 'consumidor final') {
+        const orderBiz = normalizeBiz(o.userBusinessName);
+        const orderBuyer = normalizeBiz(o.buyerName);
         if (orderBiz === cleanBusiness || orderBuyer === cleanBusiness) return true;
       }
       return false;
@@ -68,13 +84,15 @@ export const OrderHistoryModal: React.FC = () => {
       const parsedC: Order[] = savedC ? JSON.parse(savedC) : [];
       const combined = [...matched, ...parsedU, ...parsedC];
       const seen = new Set<string>();
-      return combined.filter((o): o is Order => {
-        if (!o || !o.id || seen.has(o.id)) return false;
-        seen.add(o.id);
-        return true;
-      });
+      return combined
+        .filter((o): o is Order => {
+          if (!o || !o.id || seen.has(o.id)) return false;
+          seen.add(o.id);
+          return true;
+        })
+        .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
     } catch {
-      return matched;
+      return matched.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
     }
   }, [orders, user]);
 
@@ -132,6 +150,13 @@ export const OrderHistoryModal: React.FC = () => {
               >
                 Ingresar a mi Cuenta
               </button>
+            </div>
+          ) : isLoadingHistory && userOrders.length === 0 ? (
+            <div className="py-12 text-center space-y-3">
+              <Loader2 className="w-7 h-7 text-blue-600 animate-spin mx-auto" />
+              <p className="text-xs font-semibold text-slate-500">
+                Cargando tu historial de pedidos...
+              </p>
             </div>
           ) : userOrders.length === 0 ? (
             <div className="py-12 text-center space-y-3">

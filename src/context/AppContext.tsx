@@ -161,7 +161,7 @@ interface AppContextType {
     updatedData: { items: CartItem[]; totalUSD: number; totalARS: number; notes?: string }
   ) => Promise<boolean>;
   deleteOrders: (orderIds: string[]) => Promise<boolean>;
-  syncOrders: () => Promise<void>;
+  syncOrders: (overrideUser?: User | null) => Promise<void>;
   isOrderHistoryModalOpen: boolean;
   openOrderHistoryModal: () => void;
   closeOrderHistoryModal: () => void;
@@ -1586,9 +1586,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setIsAuthModalOpen(false);
     showToast(`¡Bienvenido de nuevo, ${activeUser.businessName}!`, 'success');
     // Sincronizar inmediatamente el historial de pedidos del cliente
-    setTimeout(() => {
-      syncOrders();
-    }, 100);
+    void syncOrders(activeUser);
     return { success: true, user: activeUser };
   };
 
@@ -1936,6 +1934,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setUser(null);
     localStorage.removeItem(LOCAL_STORAGE_KEY_USER);
     if (!isAdminLoggedIn) {
+      setOrders([]);
+      localStorage.removeItem(LOCAL_STORAGE_KEY_ORDERS);
       getSupabaseClient()?.auth.signOut();
     }
     showToast('Sesión cerrada.', 'info');
@@ -2703,13 +2703,88 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     () => products.length === 0 && isSupabaseConfigured()
   );
 
-  // Sincronización ligera de pedidos (para panel de admin o historial del cliente)
-  const syncOrders = async (): Promise<void> => {
+  // Helper: cargar TODOS los pedidos para el Panel Admin paginando de a 1000 (sin límite de 100)
+  const fetchAllAdminOrdersFromSupabase = async (
+    client: NonNullable<ReturnType<typeof getSupabaseClient>>
+  ): Promise<{ orders: Order[]; error: any }> => {
+    const PAGE_SIZE = 1000;
+    const allRows: any[] = [];
+    for (let from = 0; ; from += PAGE_SIZE) {
+      const { data, error } = await client
+        .from('orders')
+        .select('*')
+        .order('date', { ascending: false })
+        .order('id', { ascending: true })
+        .range(from, from + PAGE_SIZE - 1);
+
+      if (error) {
+        return { orders: [], error };
+      }
+      if (data && data.length > 0) {
+        allRows.push(...data);
+      }
+      if (!data || data.length < PAGE_SIZE) break;
+    }
+    return { orders: allRows.map(dbToOrder), error: null };
+  };
+
+  // Helper: cargar el historial de pedidos de un cliente B2B autenticado vía /api/my-orders
+  // (evita bloqueos de RLS en public.orders y funciona en cualquier dispositivo/navegador)
+  const fetchCustomerOrdersFromServer = async (
+    client: NonNullable<ReturnType<typeof getSupabaseClient>>,
+    currentCustomer: User
+  ): Promise<Order[] | null> => {
+    try {
+      const { data: sessionData } = await client.auth.getSession();
+      const accessToken = sessionData.session?.access_token;
+      if (accessToken) {
+        const res = await fetch('/api/my-orders', {
+          method: 'GET',
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+          },
+        });
+        if (res.ok) {
+          const payload = (await res.json()) as { ok?: boolean; orders?: any[] };
+          if (payload.ok && Array.isArray(payload.orders)) {
+            return payload.orders.map(dbToOrder);
+          }
+        }
+      }
+    } catch (apiErr) {
+      console.warn('[My Orders API fallback]:', apiErr);
+    }
+
+    // Fallback directo (útil en desarrollo local sin Vercel Functions)
+    try {
+      const orConditions: string[] = [];
+      if (currentCustomer.id) orConditions.push(`user_id.eq.${currentCustomer.id}`);
+      if (currentCustomer.cuit && currentCustomer.cuit !== 'S/D') {
+        orConditions.push(`customer_cuit.eq."${currentCustomer.cuit.replace(/"/g, '')}"`);
+      }
+      if (orConditions.length === 0) return null;
+
+      const { data, error } = await client
+        .from('orders')
+        .select('*')
+        .or(orConditions.join(','))
+        .order('date', { ascending: false });
+
+      if (!error && Array.isArray(data)) {
+        return data.map(dbToOrder);
+      }
+    } catch {}
+
+    return null;
+  };
+
+  // Sincronización de pedidos (para panel de admin sin límite, o historial del cliente B2B)
+  const syncOrders = async (overrideUser?: User | null): Promise<void> => {
     const client = getSupabaseClient();
     if (!client) return;
 
     try {
-      let currentCustomer = user;
+      let currentCustomer = overrideUser !== undefined ? overrideUser : user;
       if (!currentCustomer) {
         try {
           const saved = localStorage.getItem(LOCAL_STORAGE_KEY_USER);
@@ -2717,58 +2792,54 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         } catch {}
       }
 
-      let query = client.from('orders').select('*').order('date', { ascending: false });
+      // Admin: cargar TODOS los pedidos paginados (sin límite de 100)
+      if (!overrideUser && (isAdminLoggedIn || isAdminView)) {
+        const { orders: mappedOrders, error: ordErr } =
+          await fetchAllAdminOrdersFromSupabase(client);
 
-      // Si no es admin y hay un cliente autenticado, filtramos por sus datos
-      if (!isAdminLoggedIn && !isAdminView) {
-        if (!currentCustomer) return;
-        const orConditions: string[] = [];
-        if (currentCustomer.id) orConditions.push(`user_id.eq.${currentCustomer.id}`);
-        if (currentCustomer.cuit && currentCustomer.cuit !== 'S/D') {
-          orConditions.push(`customer_cuit.eq.${currentCustomer.cuit}`);
+        if (ordErr) {
+          console.warn('[Sync Orders Error]:', ordErr);
+          return;
         }
-        if (currentCustomer.businessName) {
-          orConditions.push(`user_business_name.ilike.${currentCustomer.businessName}`);
-        }
-        if (orConditions.length > 0) {
-          query = query.or(orConditions.join(','));
-        }
-      } else {
-        query = query.limit(100);
-      }
 
-      const { data: dbOrders, error: ordErr } = await query;
-
-      if (ordErr) {
-        console.warn('[Sync Orders Error]:', ordErr);
-        return;
-      }
-
-      if (dbOrders) {
-        const mappedOrders = dbOrders.map(dbToOrder);
         setOrders((prev) => {
-          if (isAdminLoggedIn || isAdminView) {
-            const prevMap = new Map(prev.map((o) => [o.id, o]));
-            const hasNew = mappedOrders.some((o) => !prevMap.has(o.id));
-            if (hasNew && prev.length > 0) {
-              playOrderSound();
-              showToast('🔔 ¡Nuevo pedido recibido en tiempo real!', 'info');
-            }
-            return mappedOrders;
-          } else {
-            // Para cliente: combinar los pedidos del cliente sin perder pedidos locales
-            const map = new Map(mappedOrders.map((o) => [o.id, o]));
-            prev.forEach((o) => {
-              if (!map.has(o.id)) map.set(o.id, o);
-            });
-            return Array.from(map.values()).sort(
-              (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()
-            );
+          const prevMap = new Map(prev.map((o) => [o.id, o]));
+          const hasNew = mappedOrders.some((o) => !prevMap.has(o.id));
+          if (hasNew && prev.length > 0) {
+            playOrderSound();
+            showToast('🔔 ¡Nuevo pedido recibido en tiempo real!', 'info');
           }
+          return mappedOrders;
         });
 
         try {
           localStorage.setItem(LOCAL_STORAGE_KEY_ORDERS, JSON.stringify(mappedOrders));
+        } catch {}
+        return;
+      }
+
+      // Cliente B2B autenticado: traer su historial completo desde el servidor
+      if (!currentCustomer) return;
+      const serverOrders = await fetchCustomerOrdersFromServer(client, currentCustomer);
+      if (serverOrders) {
+        setOrders((prev) => {
+          const map = new Map(serverOrders.map((o) => [o.id, o]));
+          prev.forEach((o) => {
+            if (!map.has(o.id)) map.set(o.id, o);
+          });
+          return Array.from(map.values()).sort(
+            (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()
+          );
+        });
+
+        try {
+          localStorage.setItem(LOCAL_STORAGE_KEY_ORDERS, JSON.stringify(serverOrders));
+          if (currentCustomer.id) {
+            localStorage.setItem(
+              `mp_user_orders_${currentCustomer.id}`,
+              JSON.stringify(serverOrders)
+            );
+          }
         } catch {}
       }
     } catch (err) {
@@ -2897,15 +2968,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
       }
 
-      // 2. Fetch orders: SOLO si es administrador
+      // 2. Fetch orders: TODOS paginados si es administrador
       if (hasAdminRole) {
-        const { data: dbOrders, error: ordErr } = await client
-          .from('orders')
-          .select('*')
-          .order('date', { ascending: false });
+        const { orders: mappedOrders, error: ordErr } =
+          await fetchAllAdminOrdersFromSupabase(client);
 
-        if (!ordErr && dbOrders) {
-          const mappedOrders = dbOrders.map(dbToOrder);
+        if (!ordErr) {
           setOrders(mappedOrders);
           try {
             localStorage.setItem(LOCAL_STORAGE_KEY_ORDERS, JSON.stringify(mappedOrders));
@@ -2968,37 +3036,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
         if (currentCustomer) {
           try {
-            const orConditions: string[] = [];
-            if (currentCustomer.id) orConditions.push(`user_id.eq.${currentCustomer.id}`);
-            if (currentCustomer.cuit && currentCustomer.cuit !== 'S/D') {
-              orConditions.push(`customer_cuit.eq.${currentCustomer.cuit}`);
-            }
-            if (currentCustomer.businessName) {
-              orConditions.push(`user_business_name.ilike.${currentCustomer.businessName}`);
-            }
-
-            if (orConditions.length > 0) {
-              const { data: userOrders, error: uErr } = await client
-                .from('orders')
-                .select('*')
-                .or(orConditions.join(','))
-                .order('date', { ascending: false });
-
-              if (!uErr && userOrders && userOrders.length > 0) {
-                const mapped = userOrders.map(dbToOrder);
-                setOrders((prev) => {
-                  const map = new Map(mapped.map((o) => [o.id, o]));
-                  prev.forEach((o) => {
-                    if (!map.has(o.id)) map.set(o.id, o);
-                  });
-                  return Array.from(map.values()).sort(
-                    (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()
-                  );
+            const mapped = await fetchCustomerOrdersFromServer(client, currentCustomer);
+            if (mapped) {
+              setOrders((prev) => {
+                const map = new Map(mapped.map((o) => [o.id, o]));
+                prev.forEach((o) => {
+                  if (!map.has(o.id)) map.set(o.id, o);
                 });
-                try {
-                  localStorage.setItem(LOCAL_STORAGE_KEY_ORDERS, JSON.stringify(mapped));
-                } catch {}
-              }
+                return Array.from(map.values()).sort(
+                  (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()
+                );
+              });
+              try {
+                localStorage.setItem(LOCAL_STORAGE_KEY_ORDERS, JSON.stringify(mapped));
+                if (currentCustomer.id) {
+                  localStorage.setItem(
+                    `mp_user_orders_${currentCustomer.id}`,
+                    JSON.stringify(mapped)
+                  );
+                }
+              } catch {}
             }
           } catch (cErr) {
             console.warn('[Supabase Sync Customer Orders]:', cErr);
